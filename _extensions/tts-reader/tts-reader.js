@@ -14,9 +14,16 @@
  *   2. `speak()` issued right after `cancel()` is sometimes silently dropped —
  *      no `onstart`, no `onerror`, nothing. Long utterances can also stall
  *      mid-way without ever firing `onend`. Both need watchdogs.
- *   3. Remote voices (Microsoft "Natural"/"Online", Google) frequently never
- *      fire `onboundary`, so word-level highlighting is simply unavailable with
- *      them. We detect that and degrade to block-level highlighting.
+ *   3. Some remote voices never fire `onboundary`, so word-level highlighting
+ *      is simply unavailable with them. (Edge's Natural voices used to be among
+ *      them; Francisca and Thalita reported every word when measured in Edge 159,
+ *      2026-12-24.) We detect that and degrade to block-level highlighting.
+ *
+ * Since v2.4.0 a page may also ship RECORDED audio, made once at publication by
+ * tools/recorded-audio/ and announced by <meta name="tts-reader-audio">, or made
+ * on demand by a private site's own server (data-live). It is
+ * played per block; any block without a matching recording falls back to the
+ * browser voice, so a stale recording can never read text that has changed.
  */
 (function () {
   'use strict';
@@ -78,6 +85,7 @@
    * "read aloud:" — which is not what any of them means.
    */
   var VOICE_KEY = 'tts-reader-voice';
+  var RECORDED_KEY = 'tts-reader-recorded';   // 'false' = prefers a browser voice
   var RATE_KEY = 'tts-reader-rate';
   var LANG_KEY = 'tts-reader-lang';
   var CLICK_KEY = 'tts-reader-click-to-read';
@@ -136,6 +144,18 @@
   var sentenceStart = -1;
   var sentenceEnd = -1;
 
+  // Recorded audio (see loadRecorded). `recorded` stays null on pages without it,
+  // and then nothing below behaves differently from a browser-voice-only player.
+  var RECORDED = 'recorded';      // value of its entry in the voice list
+  var recorded = null;            // { base, label, clips, live }
+  var requested = {};             // text key -> promise of a clip made on demand
+  var player = null;              // ONE <audio>, reused: iOS only lets an element
+                                  // play unprompted after a tap has played it once
+  var unlocked = false;           // that tap has happened
+  var preloader = null;
+  var activeClip = null;          // identity token, the counterpart of activeUtterance
+  var clipTimer = null;
+
   // ---------------------------------------------------------------- utilities
 
   function voiceKey(v) {
@@ -155,12 +175,23 @@
       v.name.indexOf('Natural') !== -1);
   }
 
+  function usingRecorded() {
+    var sel = document.getElementById('tts-voice');
+    return !!recorded && !!sel && sel.value === RECORDED;
+  }
+
   function selectedVoice() {
     var sel = document.getElementById('tts-voice');
     if (!sel || !sel.value) return null;
+    // Blocks without a recording still need a voice of the right language; null
+    // would hand them to the system default.
+    var standIn = sel.value === RECORDED;
+    var wanted = standIn ? chosenVoice : sel.value;
     for (var i = 0; i < voices.length; i++) {
-      if (voiceKey(voices[i]) === sel.value) return voices[i];
+      if (voiceKey(voices[i]) === wanted &&
+          (!standIn || primaryLang(voices[i].lang) === documentLang())) return voices[i];
     }
+    if (standIn) return bestVoice(voices);
     return null;
   }
 
@@ -176,6 +207,13 @@
     if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
     if (stallInterval) { clearInterval(stallInterval); stallInterval = null; }
     if (boundaryProbe) { clearTimeout(boundaryProbe); boundaryProbe = null; }
+    if (clipTimer) { clearInterval(clipTimer); clipTimer = null; }
+  }
+
+  function silence() {
+    synth.cancel();
+    activeClip = null;            // before pause(): its handlers check this token
+    if (player) player.pause();
   }
 
   // ------------------------------------------------------ document preparation
@@ -466,7 +504,7 @@
     for (var j = 0; j < b.length; j++) b[j].classList.remove('tts-block-active');
   }
 
-  function highlight(el, charIndex) {
+  function highlight(el, charIndex, sentenceOnly) {
     clearWordHighlight();
 
     var spans = el.querySelectorAll('.tts-word');
@@ -484,7 +522,7 @@
       if (charIndex < start + spans[i].textContent.length) break;
     }
     if (!current) return;
-    current.classList.add('tts-word-active');
+    if (!sentenceOnly) current.classList.add('tts-word-active');
 
     // Recompute the sentence only when leaving the cached range — otherwise the
     // shading is rebuilt on every word and visibly flickers.
@@ -514,9 +552,236 @@
     }
   }
 
+  // ------------------------------------------------------------ recorded audio
+
+  /*
+   * The key that ties a block to its recording: a hash of the exact string that
+   * would be spoken (cyrb53, public domain). Not a security measure. Edit the
+   * paragraph, or change what is read in the ⚙ menu, and the key no longer
+   * matches, so the browser voice takes over instead of playing the wrong words.
+   */
+  function textKey(text) {
+    var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    text = text.trim();
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+
+  function loadRecorded() {
+    var meta = document.querySelector('meta[name="tts-reader-audio"]');
+    if (!meta || !meta.content || !window.fetch) return;
+    var base = new URL(meta.content.replace(/\/?$/, '/'), document.baseURI).href;
+    // Same origin only. The text of the page is sent there, so an address on
+    // another site is ignored, whoever wrote it.
+    var live = meta.getAttribute('data-live');
+    live = live ? new URL(live, document.baseURI) : null;
+    if (live && live.origin === window.location.origin) {
+      recorded = { base: base, label: 'gerada ao ouvir', clips: {}, live: live.href };
+      populateVoices();
+    }
+    if (!meta.getAttribute('data-page')) return;
+    window.fetch(base + meta.getAttribute('data-page') + '.json').then(function (r) {
+      return r.ok ? r.json() : null;
+    }).then(function (m) {
+      if (!m || m.version !== 1 || !m.clips) return;
+      var made = recorded ? recorded.clips : {};
+      for (var k in made) m.clips[k] = made[k];
+      recorded = { base: base, label: String(m.label || ''), clips: m.clips, live: recorded && recorded.live };
+      populateVoices();
+    })['catch'](function () { /* no recording: the browser voice is the player */ });
+  }
+
+  function clipFor(index) {
+    if (!usingRecorded() || !blocks[index]) return null;
+    var key = textKey(textOf(blocks[index]));
+    return Object.prototype.hasOwnProperty.call(recorded.clips, key) ? recorded.clips[key] : null;
+  }
+
+  /*
+   * Ask the site's server to make a block's recording. Resolves to null on any
+   * failure (quota used up, offline, logged out) and the browser voice reads the
+   * block. A failure is forgotten, so the next attempt asks again.
+   */
+  function requestClip(index) {
+    if (!usingRecorded() || !recorded.live || !blocks[index]) return Promise.resolve(null);
+    var ready = clipFor(index);
+    if (ready) return Promise.resolve(ready);
+    var text = textOf(blocks[index]).trim();
+    var key = textKey(text);
+    if (!text) return Promise.resolve(null);
+    if (!requested[key]) {
+      requested[key] = window.fetch(recorded.live, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: text, lang: guessLang(text) || documentLang() })
+      }).then(function (r) { return r.ok ? r.json() : null; }).then(function (clip) {
+        if (!clip || !clip.src || !(clip.d > 0) || !clip.t) throw new Error('no clip');
+        recorded.clips[key] = clip;
+        return clip;
+      })['catch'](function () { delete requested[key]; return null; });
+    }
+    return requested[key];
+  }
+
+  function waitForClip(index, offset) {
+    var token = {};
+    activeClip = token;
+    activeUtterance = null;
+    isSpeaking = true;
+    isPaused = false;
+    setPlayButton('playing');
+    stopTimers();
+    function go(noClip) {
+      // Pause, stop and any jump replace the token, which cancels this wait.
+      if (activeClip !== token) return;
+      activeClip = null;
+      stopTimers();
+      speakBlock(index, offset, 0, noClip);
+    }
+    watchdogTimer = setTimeout(function () { go(true); }, 20000);
+    requestClip(index).then(function (clip) { go(!clip); });
+  }
+
+  /*
+   * Safari lets a page start audio only shortly after a tap. A recording made on
+   * demand may arrive too late for that, so the tap itself plays an empty file,
+   * which leaves the element allowed to play from then on.
+   */
+  function unlockPlayer() {
+    if (unlocked || !usingRecorded()) return;
+    if (!player) player = new Audio();
+    // The browser voice has a permission of its own, and it is what reads any
+    // block whose recording is missing, possibly minutes after the tap.
+    synth.speak(new SpeechSynthesisUtterance(''));
+    player.onloadedmetadata = player.onplaying = player.onended = player.onerror = player.onpause = null;
+    player.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==';
+    var p = player.play();
+    if (p) p.then(function () { unlocked = true; })['catch'](function () {});
+  }
+
+  /*
+   * Character <-> second, by interpolating between a clip's anchors.
+   *
+   * `clip.t` is a list of [character, second]. With `clip.w` there is one per
+   * word, measured by the provider. Without it there are only the joins between
+   * requests and everything in between is an ESTIMATE — good enough to shade the
+   * sentence and to seek, not to claim which word is being said.
+   */
+  function convert(clip, length, value, from) {
+    var pts = clip.t.concat([[length, clip.d]]);
+    var to = 1 - from;
+    for (var i = 1; i < pts.length; i++) {
+      if (value < pts[i][from] || i === pts.length - 1) {
+        var a = pts[i - 1], b = pts[i];
+        if (clip.w) return a[to];
+        var span = b[from] - a[from];
+        return a[to] + (b[to] - a[to]) * (span > 0 ? Math.min(1, (value - a[from]) / span) : 0);
+      }
+    }
+    return 0;
+  }
+
+  function currentRate() {
+    var sel = document.getElementById('tts-rate');
+    return (sel && parseFloat(sel.value)) || 1;
+  }
+
+  function enterBlock(index, el) {
+    clearAllHighlight();
+    // Respect prefers-reduced-motion: smooth scrolling on every block is
+    // exactly the kind of unrequested motion that triggers vestibular
+    // discomfort. Jump instead of animating when the reader asked for that.
+    el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+    updateStatus();
+    // Drag the keyboard cursor along with the voice, but WITHOUT moving focus:
+    // stealing focus every few seconds would yank the page around and make a
+    // screen reader read the paragraph over the speech already reading it.
+    // Moving the cursor silently is what makes pause-then-arrow continue from
+    // where the listening stopped rather than from wherever Tab was left.
+    setKeyboardCursor(index, false);
+  }
+
+  function playClip(index, el, text, offset, clip) {
+    var token = {};
+    activeClip = token;
+    activeUtterance = null;
+    if (!player) player = new Audio();
+
+    function mine() { return activeClip === token && isSpeaking && !isPaused && currentIndex === index; }
+    function fallBack() {
+      if (!mine()) return;
+      stopTimers();
+      var at = lastCharIndex;
+      silence();
+      speakBlock(index, at, 0, true);
+    }
+
+    player.onloadedmetadata = function () {
+      if (activeClip === token && offset > 0) player.currentTime = convert(clip, text.length, offset, 0);
+    };
+    player.onplaying = function () {
+      if (!mine()) { player.pause(); return; }    // a media key revived a stopped clip
+      if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
+      if (utteranceStarted) return;      // also fires after every rebuffering
+      utteranceStarted = true;
+      unlocked = true;
+      enterBlock(index, el);
+      // Fetch the next block now, so the pause between paragraphs is not a download.
+      var ready = clipFor(index + 1);
+      (ready ? Promise.resolve(ready) : requestClip(index + 1)).then(function (next) {
+        if (!next || !recorded) return;
+        if (!preloader) { preloader = new Audio(); preloader.preload = 'auto'; }
+        preloader.src = recorded.base + next.src;
+      });
+    };
+    player.onended = function () {
+      if (!mine()) return;
+      stopTimers();
+      currentIndex = index + 1;
+      if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
+      else stop();
+    };
+    player.onerror = fallBack;
+    // Paused from outside the page: headphones, lock screen, a phone call.
+    player.onpause = function () {
+      if (mine() && utteranceStarted && player.paused && !player.ended) togglePlay();
+    };
+
+    isSpeaking = true;
+    isPaused = false;
+    setPlayButton('playing');
+    stopTimers();
+
+    player.src = recorded.base + clip.src;
+    // Loading a source resets playbackRate to defaultPlaybackRate.
+    player.defaultPlaybackRate = player.playbackRate = currentRate();
+    var started = player.play();
+    if (started) started['catch'](fallBack);
+
+    watchdogTimer = setTimeout(function () { if (!utteranceStarted) fallBack(); }, 10000);
+
+    var shown = -1;
+    clipTimer = setInterval(function () {
+      if (!mine() || !utteranceStarted) return;
+      var at = Math.floor(convert(clip, text.length, player.currentTime, 1));
+      // Back to the start of the word: this position may be handed to the
+      // browser voice, which would otherwise begin in the middle of one.
+      at = Math.max(offset, text.lastIndexOf(' ', at) + 1);
+      if (at === shown) return;
+      shown = lastCharIndex = at;
+      highlight(el, at, !clip.w);
+    }, 80);
+  }
+
   // ------------------------------------------------------------------ speaking
 
-  function speakBlock(index, offset, attempt) {
+  function speakBlock(index, offset, attempt, noClip) {
     offset = offset || 0;
     var thisAttempt = attempt || 0;
 
@@ -543,6 +808,10 @@
     sentenceStart = -1;
     sentenceEnd = -1;
 
+    var clip = noClip ? null : clipFor(index);
+    if (clip) { playClip(index, el, full, offset, clip); return; }
+    if (!noClip && usingRecorded() && recorded.live) { waitForClip(index, offset); return; }
+
     var u = new SpeechSynthesisUtterance(text);
     activeUtterance = u;
 
@@ -555,18 +824,7 @@
     u.onstart = function () {
       utteranceStarted = true;
       if (currentIndex !== index) return;
-      clearAllHighlight();
-      // Respect prefers-reduced-motion: smooth scrolling on every block is
-      // exactly the kind of unrequested motion that triggers vestibular
-      // discomfort. Jump instead of animating when the reader asked for that.
-      el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
-      updateStatus();
-      // Drag the keyboard cursor along with the voice, but WITHOUT moving focus:
-      // stealing focus every few seconds would yank the page around and make a
-      // screen reader read the paragraph over the speech already reading it.
-      // Moving the cursor silently is what makes pause-then-arrow continue from
-      // where the listening stopped rather than from wherever Tab was left.
-      setKeyboardCursor(index, false);
+      enterBlock(index, el);
       // If no word boundary arrives shortly, this voice does not report them
       // (typical of remote voices). Shade the whole block so the reader still
       // shows where it is instead of looking frozen.
@@ -600,9 +858,12 @@
       else stop();
     };
 
-    u.onerror = function () {
+    u.onerror = function (ev) {
       if (activeUtterance !== u) return;
       stopTimers();
+      // The browser wants a tap first. Pause and wait for it: moving on would
+      // drop this block, and then every one after it, in silence.
+      if (ev && ev.error === 'not-allowed' && isSpeaking && !isPaused) { togglePlay(); return; }
       if (!isSpeaking || currentIndex !== index) return;
       currentIndex = index + 1;
       if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
@@ -618,8 +879,9 @@
 
     // Remote voices stream over the network and can take well over a second to
     // start. Using the local-voice timeout for them would read the delay as a
-    // failure and cancel a perfectly good utterance.
-    var startDelay = isRemoteVoice(voice) ? 2500 : 800;
+    // failure and cancel a perfectly good utterance. An Edge Natural voice was
+    // measured at 2.9 s (2026-12-24), past the 2.5 s this used to allow.
+    var startDelay = isRemoteVoice(voice) ? 8000 : 800;
 
     watchdogTimer = setTimeout(function () {
       if (utteranceStarted || activeUtterance !== u || !isSpeaking || isPaused) return;
@@ -629,7 +891,7 @@
       // "retry once, then skip" into an endless retry loop.
       if (thisAttempt < 1) {
         synth.cancel();
-        speakBlock(index, offset, thisAttempt + 1);
+        speakBlock(index, offset, thisAttempt + 1, noClip);
       } else {
         currentIndex = index + 1;
         if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
@@ -653,7 +915,7 @@
       // baseOffset, and resuming there would replay this block every few
       // seconds, forever.
       if (lastCharIndex > baseOffset) {
-        speakBlock(index, lastCharIndex);
+        speakBlock(index, lastCharIndex, 0, noClip);
       } else {
         currentIndex = index + 1;
         if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
@@ -666,6 +928,7 @@
   function startFrom(index, offset) {
     var off = offset || 0;
     stop(false);
+    unlockPlayer();        // after stop(), which would abort it
     lastCharIndex = off;   // stop() cleared it; a pause inside the debounce
                            // window must resume at the requested word
     if (!blocks.length) collectBlocks();
@@ -693,12 +956,13 @@
       if (startTimer) { clearTimeout(startTimer); startTimer = null; }
       stopTimers();
       clearHandlers(activeUtterance);
-      synth.cancel();
+      silence();
       setPlayButton('paused');
       announce('Leitura pausada');
     } else if (isPaused) {
       isPaused = false;
       announce('Retomando a leitura');
+      unlockPlayer();
       speakBlock(currentIndex, lastCharIndex);
     } else {
       announce('Lendo');
@@ -714,7 +978,7 @@
     if (startTimer) { clearTimeout(startTimer); startTimer = null; }
     clearHandlers(activeUtterance);
     activeUtterance = null;
-    synth.cancel();
+    silence();
     clearAllHighlight();
     if (resetIndex) currentIndex = 0;
     lastCharIndex = 0;
@@ -730,6 +994,8 @@
     // Rate and voice can only change by re-speaking. Capture the position
     // first: startFrom -> stop clears lastCharIndex.
     if (!isSpeaking || isPaused) return;
+    // A recording changes speed in place, without the seam a restart leaves.
+    if (activeClip && player && usingRecorded()) { player.playbackRate = currentRate(); return; }
     startFrom(currentIndex, lastCharIndex);
   }
 
@@ -844,7 +1110,13 @@
     var voice = document.createElement('select');
     voice.id = 'tts-voice';
     voice.addEventListener('change', function () {
-      writeStored(VOICE_KEY, voice.value);
+      // Two separate memories: picking the recording on one page must not erase
+      // the browser voice the reader likes on pages that have none.
+      if (recorded) writeStored(RECORDED_KEY, voice.value === RECORDED ? 'true' : 'false');
+      if (voice.value !== RECORDED) {
+        chosenVoice = voice.value;
+        writeStored(VOICE_KEY, voice.value);
+      }
       restartHere();
     });
 
@@ -1045,18 +1317,79 @@
     return String(code || '').replace('_', '-').split('-')[0].toLowerCase();
   }
 
+  /*
+   * The language a text is actually written in, or '' when unsure.
+   *
+   * Counting function words is crude and enough: it only has to separate a few
+   * languages over a passage, and it says nothing unless one clearly wins. Words
+   * Portuguese and Spanish share (que, para, por, se) are left out: they once made
+   * a Portuguese heading count as Spanish.
+   *
+   * A page declared in any OTHER language is taken at its word: French or German
+   * share enough of these words to be mistaken for one of the three.
+   */
+  var FUNCTION_WORDS = {
+    pt: /^(não|uma|um|dos|das|do|da|com|os|em|na|nas|nos|ao|são|é|pela|pelo|mais|seu|sua)$/,
+    en: /^(the|and|of|to|that|with|is|are|for|this|from|by|which|on|was|not|it)$/,
+    es: /^(el|los|las|una|un|del|con|en|es|y|al|más|son|pero|su)$/
+  };
+
+  function guessLang(text) {
+    var declared = primaryLang(document.documentElement.getAttribute('lang'));
+    if (declared && !FUNCTION_WORDS[declared]) return '';
+    var words = String(text || '').toLowerCase().split(/[^a-zà-ÿ]+/);
+    var best = '', top = 0, second = 0;
+    Object.keys(FUNCTION_WORDS).forEach(function (code) {
+      var hits = 0;
+      words.forEach(function (w) { if (FUNCTION_WORDS[code].test(w)) hits++; });
+      if (hits > top) { second = top; top = hits; best = code; }
+      else if (hits > second) second = hits;
+    });
+    return (top >= 5 && top >= 1.5 * second) ? best : '';
+  }
+
+  /*
+   * The text outranks the `lang` attribute. Quarto writes `lang="en"` whenever a
+   * document does not declare one, so the attribute is often a default and not a
+   * statement: 159 of the 169 pages of the site this player was made for were
+   * Portuguese labelled `en`, and opened with an English voice reading them.
+   */
+  var cachedDocLang = null;
   function documentLang() {
-    return primaryLang(document.documentElement.getAttribute('lang'));
+    if (cachedDocLang === null) {
+      var root = document.querySelector('main') || document.body;
+      cachedDocLang = guessLang((root.textContent || '').slice(0, 20000)) ||
+        primaryLang(document.documentElement.getAttribute('lang'));
+    }
+    return cachedDocLang;
+  }
+
+  /*
+   * The voice to start with when the reader has not chosen one: the document's
+   * language first, then quality. The browser's `default` flag comes last on
+   * purpose — it marks the SYSTEM voice, and letting it win is what made Edge
+   * open on "Microsoft David" with its Natural voices sitting unused below.
+   */
+  function bestVoice(list) {
+    var region = String(navigator.language || '').replace('_', '-').toLowerCase();
+    var best = null, top = -1;
+    list.forEach(function (v) {
+      var code = String(v.lang).replace('_', '-').toLowerCase();
+      var score = (primaryLang(v.lang) === documentLang() ? 100 : 0) +
+        (v.name.indexOf('Natural') !== -1 ? 40 : isRemoteVoice(v) ? 20 : 0) +
+        (code === region ? 4 : (code === 'pt-br' || code === 'en-us') ? 2 : 0) +
+        (v['default'] ? 1 : 0);
+      if (score > top) { top = score; best = v; }
+    });
+    return best;
   }
 
   /*
    * Fill the language <select> from the voices the browser actually has, and
    * decide which one starts selected.
    *
-   * 'all' is not a convenience, it is a safety valve. Quarto emits `lang="en"`
-   * whenever the document does not set one, so a Portuguese thesis that forgot
-   * `lang: pt-BR` would silently show English voices only and look broken. The
-   * document language is honoured just when voices for it exist; otherwise the
+   * 'all' is not a convenience, it is a safety valve for when the language is
+   * detected wrongly or no voice exists for it. The document language is honoured just when voices for it exist; otherwise the
    * filter opens rather than showing an empty list.
    */
   function populateLanguages() {
@@ -1091,16 +1424,25 @@
     return chosen;
   }
 
+  // The reader's own choice, kept apart from the <select>. The list is rebuilt
+  // whenever the browser announces more voices, and online ones often arrive
+  // late; trusting `sel.value` then would turn the stand-in picked for the first,
+  // incomplete list into the choice, and the remembered voice would be lost.
+  var chosenVoice = readStored(VOICE_KEY) || '';
+
   function populateVoices() {
     voices = synth.getVoices();
     var sel = document.getElementById('tts-voice');
-    if (!sel || !voices.length) return;
+    if (!sel || (!voices.length && !recorded)) return;
 
     var filter = populateLanguages();
     // What the reader is hearing right now outranks anything stored: a voice
     // change is only wanted when the reader asks for one.
-    var active = activeUtterance && activeUtterance.voice ? voiceKey(activeUtterance.voice) : '';
-    var wanted = sel.value || active || readStored(VOICE_KEY) || '';
+    var active = '';
+    if (isSpeaking && !isPaused) {
+      if (usingRecorded()) active = RECORDED;
+      else if (activeUtterance && activeUtterance.voice) active = voiceKey(activeUtterance.voice);
+    }
 
     var shown = voices.filter(function (v) {
       return filter === 'all' || primaryLang(v.lang) === filter;
@@ -1116,7 +1458,7 @@
      * interrupt or change what is being read.
      */
     var keepsActive = shown.some(function (v) { return voiceKey(v) === active; });
-    if (active && !keepsActive) {
+    if (active && active !== RECORDED && !keepsActive) {
       voices.forEach(function (v) { if (voiceKey(v) === active) shown.unshift(v); });
     }
 
@@ -1129,23 +1471,29 @@
     var ordered = preferred.concat(rest);
 
     sel.innerHTML = '';
-    var restored = false;
+    // The recording is listed whatever the language filter says: it belongs to
+    // this page, so it is already in the page's language.
+    if (recorded) {
+      var rec = document.createElement('option');
+      rec.value = RECORDED;
+      rec.textContent = '★ Gravada: ' + recorded.label;
+      sel.appendChild(rec);
+    }
     ordered.forEach(function (v) {
       var o = document.createElement('option');
       o.value = voiceKey(v);
       o.textContent = v.name + ' (' + v.lang + ')';
-      if (wanted && o.value === wanted) { o.selected = true; restored = true; }
       sel.appendChild(o);
     });
 
-    if (!restored) {
-      for (var i = 0; i < ordered.length; i++) {
-        if (isRemoteVoice(ordered[i]) || ordered[i].default) {
-          sel.value = voiceKey(ordered[i]);
-          break;
-        }
-      }
-      if (!sel.value && ordered.length) sel.value = voiceKey(ordered[0]);
+    var fallback = bestVoice(ordered);
+    var candidates = [active,
+      recorded && readStored(RECORDED_KEY) !== 'false' ? RECORDED : '',
+      chosenVoice, fallback ? voiceKey(fallback) : ''];
+    for (var i = 0; i < candidates.length; i++) {
+      if (!candidates[i]) continue;
+      sel.value = candidates[i];              // stays '' if it is not in the list
+      if (sel.value === candidates[i]) break;
     }
   }
 
@@ -1308,7 +1656,15 @@
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', onFocusIn);
     // Chromium keeps speaking after navigation unless told otherwise.
-    window.addEventListener('beforeunload', function () { synth.cancel(); });
+    // `pagehide`, not `beforeunload`, which also fires for downloads and mailto:
+    // links, where the page stays.
+    window.addEventListener('pagehide', function () { if (isSpeaking && !isPaused) togglePlay(); });
+    loadRecorded();
+    // For tools/recorded-audio: it runs THIS file to find out what is spoken, so
+    // the text sent to the provider and the text on the page cannot drift apart.
+    if (typeof window.ttsReaderExtract === 'function') {
+      window.ttsReaderExtract(blocks.map(textOf), { key: textKey, guessLang: guessLang, lang: documentLang() });
+    }
   }
 
   // `defer` scripts are guaranteed to run before DOMContentLoaded, so the

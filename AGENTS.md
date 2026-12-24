@@ -77,13 +77,14 @@
 
 ---
 
-## Estado atual do projeto (versão de 2026-07-27)
+## Estado atual do projeto (versão de 2026-12-24)
 
 > **Esta seção é a única fonte de verdade sobre a concepção ATUAL da extensão.** Mudanças de desenho são registradas aqui com a data. Qualquer coisa em conflito com esta seção (entradas antigas do `NEWS.md`, comentários velhos) é documentação histórica, não orientação.
 
 - **O que é**: extensão Quarto que injeta um player de leitura em voz alta (Web Speech API) em documentos HTML. Nasceu para o autor **ouvir o próprio texto enquanto o edita**, e desde a v2.0.0 também se destina ao leitor do documento publicado: leitor disléxico, leitor em segunda língua, quem tem fadiga visual ou déficit de atenção, e quem simplesmente prefere ouvir. **Não é substituto de leitor de tela** — para quem usa NVDA/JAWS o player só acrescenta um segundo áudio por cima; esse público não é o alvo, e o `README.md` diz isso explicitamente.
 - **Procedência**: o código nasceu como bloco `{=html}` dentro de um capítulo da dissertação de mestrado do autor (`Mancano2026-MA-Thesis`, capítulo `0102`) e foi extraído para cá em 2026-07-26. Passou por quatro rodadas de auditoria cruzada entre agentes de IA antes da extração; os defeitos encontrados estão registrados no `NEWS.md` e a maioria virou comentário explicativo no ponto do código onde importa. **Não "limpe" esses comentários** — eles são a razão de o código não ter voltado a quebrar.
-- **Superfície pública**: uma flag de metadado, `tts-reader-enabled` (default **`true`** desde a v2.0.0; passe `false` como kill switch de publicação). Nada mais. A extensão não altera o documento; só carrega JS e CSS.
+- **Superfície pública**: três metadados. `tts-reader-enabled` (default **`true`** desde a v2.0.0; passe `false` como kill switch de publicação) e, desde a v2.4.0, dois opcionais: `tts-reader-audio` (endereço das gravações) e `tts-reader-live` (servidor da mesma origem que grava sob demanda, só atrás de login). A extensão não altera o documento; carrega JS e CSS e, com `tts-reader-audio`, uma tag `<meta>`.
+- **Voz gravada** (v2.4.0, `tools/recorded-audio/`): cada gravação é ligada ao parágrafo pelo hash do texto falado, calculado por `textKey` no próprio player; o gerador **executa** o `tts-reader.js` em vez de imitá-lo. Mudar `textKey`, `wrapWords`, `DEFAULT_OPTS` ou `ALWAYS_SKIP` invalida as gravações existentes. A chave do provedor nunca vai para a página, o JS nem o git. Sem tempos medidos (vozes Chirp), destaca-se a frase, nunca a palavra.
 - **Um guarda e um interruptor, ambos invioláveis** (os dois em `tts-reader.lua`):
   1. **Guarda**: `quarto.doc.is_format('html:js')` — o sufixo `:js` é deliberado e **verificado**: restringe a formatos HTML que suportam JavaScript. Trocar por `'html'` é regressão (uma auditoria externa sugeriu isso em 2026-07-26 alegando que `html:js` seria inválido; é falso, o identificador aparece no próprio Lua que o Quarto instala).
   2. **Interruptor**: `tts-reader-enabled`, default `true` desde a v2.0.0. O opt-in passou a ser registrar o filtro em `filters:`; a flag é o **kill switch** e é o **único** jeito de desativar um filtro já registrado. Duas consequências que nenhuma edição futura pode desfazer: a flag **nunca pode ser removida**, e ela **falha aberta** — qualquer valor que não seja `false`/`no`/`0` liga o player, para que um erro de digitação no YAML não mate a leitura em silêncio.
@@ -110,6 +111,8 @@ grep -c '<script[^>]*tts-reader\|<link[^>]*tts-reader' example.html   # deve dar
 quarto render example.qmd --to html -M tts-reader-enabled=false      # kill switch
 grep -c '<script[^>]*tts-reader\|<link[^>]*tts-reader' example.html   # deve dar 0
 ```
+
+Se mexeu no player ou em `tools/recorded-audio/`: `npm --prefix tools/recorded-audio ci` e `npm --prefix tools/recorded-audio test`.
 
 O segundo par é o que protege sites publicados. Se ele der qualquer coisa diferente de `0`, **não commite** — o kill switch quebrou.
 

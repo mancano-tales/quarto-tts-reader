@@ -78,10 +78,13 @@ so PDF and DOCX output is untouched whatever the flag says.
 | Click a word | Starts reading from that word — can be switched off in the ⚙ menu |
 
 The language filter groups by the primary subtag, so choosing `pt` shows both
-`pt-BR` and `pt-PT` voices. It starts on the document's own `lang` when the
-browser has voices for it, and on `Todos` otherwise — a document that never
-declared `lang:` gets `lang="en"` from Quarto, and filtering that strictly would
-hide every voice the reader actually wants. Changing the filter never interrupts
+`pt-BR` and `pt-PT` voices. It starts on the language the text is actually
+written in (Portuguese, English and Spanish are recognised; any other declared
+`lang` is trusted), because a document that never declared `lang:` gets
+`lang="en"` from Quarto. Until you pick a voice, the player takes the best one
+for that language: Microsoft Natural first, then other online voices. Online
+voices send the text to their maker; pick a local one for confidential pages.
+Changing the filter never interrupts
 what is playing: the voice being spoken stays in the list even when the filter
 excludes it, until you pick a different one.
 
@@ -122,14 +125,30 @@ The reading cursor is a single Tab stop by design: a chapter holds thousands of
 words and hundreds of paragraphs, and making each one focusable would bury the
 page under Tab stops for the people who navigate by keyboard.
 
+## Recorded audio (optional)
+
+Pages can also play premium audio made once per paragraph and stored, with the
+browser voice as the fallback for anything not recorded. It needs a Google Cloud
+key of your own, which never reaches the page. Setup, in Portuguese:
+[tools/recorded-audio](tools/recorded-audio/README.md).
+
+| Metadata | What it does |
+|---|---|
+| `tts-reader-audio` | Address where the recordings live |
+| `tts-reader-live` | Address, on the same site and **behind a login**, that records missing paragraphs on demand |
+
+Without them, nothing changes. **Natural voices exist only in Microsoft Edge**;
+Chrome lists Windows' and Google's own.
+
 ## Known limitations
 
 **Word-level highlighting depends on the voice.** Browsers expose two kinds:
 local voices, which run on your machine, and remote ones (Microsoft "Natural"
 and "Online", Google voices) which stream from the network. Remote voices sound
-considerably better, and frequently **do not report word boundaries at all** —
-the browser simply never fires the event the highlighting depends on. When that
-happens the player detects it and shades the whole block instead of the current
+considerably better, and some **do not report word boundaries at all** —
+the browser simply never fires the event the highlighting depends on. (Edge's
+Portuguese Natural voices did report every word when measured in Edge 159, in
+December 2026.) When that happens the player detects it and shades the whole block instead of the current
 word, and reading continues normally. This is a limitation of the speech API,
 not something this extension can fix. If per-word highlighting matters more to
 you than voice quality, pick a local voice.
