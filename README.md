@@ -140,6 +140,46 @@ key of your own, which never reaches the page. Setup, in Portuguese:
 Without them, nothing changes. **Natural voices exist only in Microsoft Edge**;
 Chrome lists Windows' and Google's own.
 
+## The listening version
+
+A page made to be read is not a script to be heard. By default the player
+adapts what it says, and changes nothing on screen. "Adaptar para ouvir", in the
+⚙ menu, turns this off.
+
+| On the page | What is heard |
+|---|---|
+| `[pp. 797–798]`, `(§3)`, URLs and DOIs | Nothing |
+| `(Muller & Kogan, 2010)` typed as plain text | Nothing, unless "Citações" is on |
+| `Evans (1995) argues`, `(after 1989)` | Read: the sentence needs them |
+| BibTeX entry and its callout, date, section number | Nothing |
+| A full reference as the subtitle | Author and year |
+| A table | One row at a time, as sentences. Column names in the first row; afterwards only before numbers and long cells |
+
+A folded callout opens when the reading reaches it. Tables with merged cells are
+read cell by cell. The rules can be wrong: `(Diadema, 1982)` looks like a
+citation. When they are, or when a passage deserves its own wording, say so in
+the document:
+
+```markdown
+A drop of [7.3 p.p.]{tts="seven point three percentage points"}.
+
+::: {tts="The table shows that the effect exists only among appointees."}
+| ... |
+:::
+
+::: {.tts-skip}
+Seen, not heard.
+:::
+```
+
+The words of `tts=` replace the ones on screen, so there the whole passage
+lights up instead of each word. For a whole site, `tts-reader-skip` takes a CSS
+selector, in `_quarto.yml` or a folder's `_metadata.yml`:
+
+```yaml
+tts-reader-skip: "#mapa-argumentativo"
+```
+
 ## Known limitations
 
 **Word-level highlighting depends on the voice.** Browsers expose two kinds:

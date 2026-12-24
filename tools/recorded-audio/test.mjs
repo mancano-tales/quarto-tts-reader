@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { JSDOM } from 'jsdom';
 import { extract } from './extract.mjs';
 import { generate } from './generate.mjs';
 import { google, mock, mp3Seconds, split } from './providers.mjs';
@@ -90,13 +91,15 @@ test('simulated audio is labelled and does not count against the quota', async t
   assert.deepEqual(Object.values(JSON.parse(readFileSync(join(s.out, 'state.json'), 'utf8')).usage), [{}]);
 });
 
+const OWNER = 'dono@x.test';
+
 test('worker route: whole file, ranges, and nothing it should not serve', async () => {
   const data = Buffer.from('0123456789');
   const bucket = {
     head: async k => (k === 'v/a.mp3' || k === 'state.json' ? { size: 10 } : null),
     get: async (k, { range: r }) => ({ body: data.subarray(r.offset, r.offset + r.length) }),
   };
-  const ask = (path, range, method) => serveAudio(new Request('https://x.test/audio/' + path, { method, headers: range ? { Range: range } : {} }), bucket);
+  const ask = (path, range, method, user = OWNER) => serveAudio(new Request('https://x.test/audio/' + path, { method, headers: range ? { Range: range } : {} }), { user, bucket });
   const full = await ask('v/a.mp3');
   assert.equal(full.status, 200); assert.equal(await full.text(), '0123456789');
   const part = await ask('v/a.mp3', 'bytes=2-4');
@@ -107,6 +110,7 @@ test('worker route: whole file, ranges, and nothing it should not serve', async 
   assert.equal((await ask('nada.mp3')).status, 404);
   assert.equal((await ask('v/a.mp3', null, 'POST')).status, 405);
   assert.match(full.headers.get('cache-control'), /^private/);
+  assert.equal((await ask('v/a.mp3', null, 'GET', null)).status, 403);
 });
 
 test('words shared with Spanish do not turn a Portuguese heading Spanish', async () => {
@@ -115,6 +119,7 @@ test('words shared with Spanish do not turn a Portuguese heading Spanish', async
   assert.equal(r.blocks[2].lang, 'pt');
 });
 
+// R2 as far as the route uses it: a conditional write answers null when the condition fails.
 function fakeBucket() {
   const m = new Map(), etags = new Map();
   let n = 0;
@@ -122,21 +127,159 @@ function fakeBucket() {
     m,
     get: async k => (m.has(k) ? { etag: etags.get(k), json: (v => async () => JSON.parse(v))(m.get(k)) } : null),
     put: async (k, v, o) => {
-      if (o?.onlyIf && o.onlyIf.etagMatches !== etags.get(k)) return null;
+      const absent = o?.onlyIf instanceof Headers && o.onlyIf.get('If-None-Match') === '*';
+      if (absent ? m.has(k) : o?.onlyIf && o.onlyIf.etagMatches !== etags.get(k)) return null;
       m.set(k, v); etags.set(k, String(++n));
       return {};
     },
   };
 }
-const post = body => new Request('https://x.test/api/tts', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) });
+const post = (body, headers = { Origin: 'https://x.test' }) => new Request('https://x.test/api/tts', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+test('a visitor never spends the quota: no verified login, nothing read, reserved or sent', async () => {
+  const untouchable = new Proxy({}, { get: (_, name) => assert.fail(`tocou no bucket: ${String(name)}`) });
+  const provider = { ext: 'mp3', synth: () => assert.fail('enviou') };
+  const body = { text: PT, lang: 'pt' };
+  // The last two: a forgotten `await verifyAccess(…)`, and a check that answers true instead of who.
+  for (const user of [undefined, null, '', ' ', false, Promise.resolve(OWNER), true]) {
+    assert.equal((await makeAudio(post(body), { user, bucket: untouchable, provider })).status, 403);
+  }
+  // Another site using the owner's own session, or a request that does not say where it comes from.
+  for (const headers of [{ Origin: 'https://outro.test' }, { Origin: 'null' }, {}]) {
+    assert.equal((await makeAudio(post(body, headers), { user: OWNER, bucket: untouchable, provider })).status, 403);
+  }
+});
+
+// The player in a page, with a browser voice that speaks at once and audio that never loads. Reads it to the end.
+async function listen(metaTag) {
+  const dom = new JSDOM(`<!DOCTYPE html><html lang="pt"><head>${metaTag}</head><body><main><p>${PT}</p><p>${EN}</p></main></body></html>`, { url: 'https://publico.test/posts/x.html', runScripts: 'outside-only' });
+  const { window } = dom;
+  const requests = [], spoken = [];
+  window.speechSynthesis = { getVoices: () => [], cancel() {}, speak(u) { if (u.text) { spoken.push(u.text); setTimeout(() => { u.onstart?.(); u.onend?.(); }, 1); } } };
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  window.Audio = class { play() { return Promise.reject(new Error('sem áudio')); } pause() {} };
+  window.Element.prototype.scrollIntoView = () => {};
+  window.fetch = async (url, o) => { requests.push(`${o?.method || 'GET'} ${url}`); return { ok: false }; };
+  window.eval(readFileSync(new URL('../../_extensions/tts-reader/tts-reader.js', import.meta.url), 'utf8'));
+  if (window.document.readyState === 'loading') await new Promise(r => window.addEventListener('load', r));
+  window.document.getElementById('tts-play').click();
+  for (let i = 0; i < 100 && spoken.length < 2; i++) await new Promise(r => setTimeout(r, 20));
+  window.close();
+  return { requests, spoken };
+}
+
+test('a public page never asks for a recording, not even for blocks that have none', async () => {
+  const audio = '<meta name="tts-reader-audio" content="/audio/" data-page="posts/x"';
+  for (const tag of ['', `${audio}>`, `${audio} data-live="https://workstation.test/api/tts">`]) {
+    const { requests, spoken } = await listen(tag);
+    assert.deepEqual(spoken, [PT, EN]);
+    assert.deepEqual(requests, tag ? ['GET https://publico.test/audio/posts/x.json'] : []);
+  }
+  // The same harness does see a request when a page has a server of its own, so the zeros above mean something.
+  assert.ok((await listen(`${audio} data-live="/api/tts">`)).requests.includes('POST https://publico.test/api/tts'));
+});
+
+test('changing the speed reaches the browser voice after a recorded paragraph', async () => {
+  const { blocks } = await extract(page(`<p>${PT}</p>`));
+  const dom = new JSDOM(page(`<p>${PT}</p><p>${EN}</p>`), { url: 'https://x.test/', runScripts: 'outside-only' });
+  const { window } = dom, rates = [];
+  const later = f => setTimeout(f, 1);
+  window.speechSynthesis = { getVoices: () => [], cancel() {}, speak(u) { if (u.text) { rates.push(u.rate); later(() => u.onstart?.()); } } };
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  window.Audio = class { play() { if (/\.mp3$/.test(this.src)) later(() => { this.onplaying?.(); later(() => this.onended?.()); }); return Promise.resolve(); } pause() {} };
+  window.Element.prototype.scrollIntoView = () => {};
+  window.fetch = async () => ({ ok: true, json: async () => ({ version: 1, label: '', clips: { [blocks[0].key]: { src: 'a.mp3', d: 1, t: [[0, 0]] } } }) });
+  window.eval(readFileSync(new URL('../../_extensions/tts-reader/tts-reader.js', import.meta.url), 'utf8'));
+  await new Promise(r => setTimeout(r, 50));
+  const until = async n => { for (let i = 0; i < 100 && rates.length < n; i++) await new Promise(r => setTimeout(r, 20)); };
+  window.document.getElementById('tts-play').click();
+  await until(1);
+  const speed = window.document.getElementById('tts-rate');
+  speed.value = '2';
+  speed.dispatchEvent(new window.Event('change'));
+  await until(2);
+  window.close();
+  assert.deepEqual(rates, [1, 2]);
+});
+
+const heard = async body => [...(await extract(page(body))).blocks].map(b => b.text);   // an array of this realm, not jsdom's
+
+test('listening version: references are not heard, and everything the text says is', async () => {
+  const cases = {
+    'O problema de pesquisa [pp. 797–798]': 'O problema de pesquisa',
+    'Introdução (pp. 797–799)': 'Introdução',
+    'Síntese [Cap.2 §3–§5]': 'Síntese',
+    'O efeito é local (Muller e Kogan, 2010; Lafleur e Stanek 2017, p. 110).': 'O efeito é local.',
+    'Isso muda (ver Häusermann et al., 2022; van der Berg & Silva 1998: 97) o debate.': 'Isso muda o debate.',
+    'Dados em https://osf.io/kdrp7/, abertos.': 'Dados em, abertos.',
+    'Evans (1995) discorda (o Ideb cresceu em 2015).': 'Evans (1995) discorda (o Ideb cresceu em 2015).',
+    'Arrozeiros (São Paulo, 1851–1892) e a crise (após 1989) [sic]': 'Arrozeiros (São Paulo, 1851–1892) e a crise (após 1989) [sic]',
+    'O intervalo [-3,10; -1,06] e a escola (escola especializada)': 'O intervalo [-3,10; -1,06] e a escola (escola especializada)',
+  };
+  assert.deepEqual(await heard(Object.keys(cases).map(t => `<p>${t}</p>`).join('')), Object.values(cases));
+  assert.deepEqual(await heard('<p class="subtitle">Toral, G. (2024). How patronage delivers. <em>AJPS</em>, 68(2). https://doi.org/10.1/x</p><p>A lei (<em>Silva</em>, 2020) vale.</p>'),
+    ['Toral, G. (2024)', 'A lei vale.']);
+});
+
+test('listening version: technical data and what the author marked are not heard', async () => {
+  assert.deepEqual(await heard(`
+    <div class="quarto-title-meta"><p>December 21, 2026</p></div>
+    <h2><span class="header-section-number">1.2</span> Entrada BibTeX</h2>
+    <div class="callout"><p>Entrada BibTeX → X</p><div class="sourceCode"><pre class="sourceCode bibtex"><code>@article{X}</code></pre></div></div>
+    <h2><span class="header-section-number">2</span> Teoria</h2>
+    <div class="tts-skip"><p>Fora.</p></div>
+    <section data-tts="Título falado"><h2>Título na tela</h2><p>Dentro.</p></section>
+    <div data-tts="Escrito para ouvir."><table><tr><td>1</td></tr></table><p>x</p></div>
+    <p>Queda de <span data-tts="sete pontos percentuais">7 <em>p.p.</em></span> no ano.</p>`),
+  ['Teoria', 'Título falado', 'Dentro.', 'Escrito para ouvir.', 'Queda de sete pontos percentuais no ano.']);
+});
+
+test('listening version: a table is heard row by row, with the column names where they help', async () => {
+  const row = (tag, ...cells) => `<tr>${cells.map(c => `<${tag}>${c}</${tag}>`).join('')}</tr>`;
+  const table = (head, ...rows) => `<table><thead>${row('th', ...head)}</thead><tbody>${rows.map(r => row('td', ...r)).join('')}</tbody></table>`;
+  const long = 'Uma frase bem mais longa do que o nome da coluna.';
+  assert.deepEqual(await heard(table(['Dimensão', 'Função', 'Conteúdo'], ['Métodos', 'Prova', long], ['Dados', 'Base', `<p>${long}</p><p>Outra</p>`], ['Vazia', '', '−0,28'])), [
+    `Métodos. Função: Prova. Conteúdo: ${long}`,
+    `Dados. Base. Conteúdo: ${long} Outra.`,
+    'Vazia. Conteúdo: −0,28.',
+  ]);
+  // Merged cells: no guessing which column is which.
+  assert.deepEqual(await heard('<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td colspan="2">Junta</td></tr></tbody></table>'), ['A', 'B', 'Junta']);
+});
+
+test('listening version: every highlighted word still sits at its place in the spoken text', async () => {
+  const dom = new JSDOM(page(`<p>O efeito (Silva, 2020) é <em>local</em> [p. 3].</p><table><thead><tr><th>Dimensão</th><th>Conteúdo</th></tr></thead><tbody><tr><td>Métodos</td><td>Duas <b>pesquisas</b> (Ma, 2010) e 121 entrevistas</td></tr></tbody></table>`), { url: 'http://localhost/', runScripts: 'outside-only' });
+  const { window } = dom;
+  window.speechSynthesis = { getVoices: () => [], cancel() {} };
+  const before = window.document.querySelector('main').textContent;
+  const texts = await new Promise(resolve => {
+    window.ttsReaderExtract = resolve;
+    window.eval(readFileSync(new URL('../../_extensions/tts-reader/tts-reader.js', import.meta.url), 'utf8'));
+  });
+  assert.equal(window.document.querySelector('main').textContent, before);   // nothing changes on screen
+  const blocks = [...window.document.querySelectorAll('.tts-readable')];
+  assert.deepEqual([...texts], ['O efeito é local.', 'Métodos. Conteúdo: Duas pesquisas e 121 entrevistas.']);
+  blocks.forEach((el, i) => {
+    const words = [...el.querySelectorAll('.tts-word')];
+    assert.ok(words.length > 3);
+    for (const w of words) assert.equal(texts[i].substr(Number(w.dataset.offset), w.textContent.length), w.textContent);
+  });
+  // Turned off in the menu, the page is read as it is on screen.
+  const box = window.document.getElementById('tts-opt-listening');
+  box.checked = false;
+  box.dispatchEvent(new window.Event('change'));
+  assert.equal(window.document.querySelectorAll('.tts-readable').length, 5);
+  assert.equal(window.document.querySelectorAll('tr.tts-readable').length, 0);
+  window.close();
+});
 
 test('on demand: made once per text and voice, in the language asked for', async () => {
   const bucket = fakeBucket();
   const calls = [];
   const provider = google('k', async (u, o) => { calls.push(JSON.parse(o.body).voice.name); return Response.json({ audioContent: mp3.toString('base64') }); });
-  const a = await (await makeAudio(post({ text: PT, lang: 'pt' }), { bucket, provider })).json();
-  const again = await (await makeAudio(post({ text: ` ${PT} `, lang: 'pt' }), { bucket, provider })).json();
-  await makeAudio(post({ text: EN, lang: 'en' }), { bucket, provider });
+  const a = await (await makeAudio(post({ text: PT, lang: 'pt' }), { user: OWNER, bucket, provider })).json();
+  const again = await (await makeAudio(post({ text: ` ${PT} `, lang: 'pt' }), { user: OWNER, bucket, provider })).json();
+  await makeAudio(post({ text: EN, lang: 'en' }), { user: OWNER, bucket, provider });
   assert.deepEqual(again, a);
   assert.deepEqual(calls, ['pt-BR-Chirp3-HD-Kore', 'en-US-Chirp3-HD-Kore']);
   assert.ok(bucket.m.has(a.src) && Math.abs(a.d - 2.4) < 1e-6);
@@ -145,13 +288,13 @@ test('on demand: made once per text and voice, in the language asked for', async
 test('on demand: ceiling, bad input and provider failure never leave a broken clip', async () => {
   const bucket = fakeBucket();
   const never = { ext: 'mp3', synth: () => assert.fail('enviou') };
-  assert.equal((await makeAudio(post({ text: PT, lang: 'pt' }), { bucket, provider: never, limit: 10 })).status, 429);
-  assert.equal((await makeAudio(post('{'), { bucket, provider: never })).status, 400);
-  assert.equal((await makeAudio(post({ text: 'Bonjour', lang: 'fr' }), { bucket, provider: never })).status, 422);
-  assert.equal((await makeAudio(post({ text: 'x'.repeat(20001) }), { bucket, provider: never })).status, 400);
+  assert.equal((await makeAudio(post({ text: PT, lang: 'pt' }), { user: OWNER, bucket, provider: never, limit: 10 })).status, 429);
+  assert.equal((await makeAudio(post('{'), { user: OWNER, bucket, provider: never })).status, 400);
+  assert.equal((await makeAudio(post({ text: 'Bonjour', lang: 'fr' }), { user: OWNER, bucket, provider: never })).status, 422);
+  assert.equal((await makeAudio(post({ text: 'x'.repeat(20001) }), { user: OWNER, bucket, provider: never })).status, 400);
   assert.equal(bucket.m.size, 0);
   const broken = google('k', async () => Response.json({ error: { message: 'segredo interno' } }, { status: 403 }));
-  const r = await makeAudio(post({ text: PT, lang: 'pt' }), { bucket, provider: broken });
+  const r = await makeAudio(post({ text: PT, lang: 'pt' }), { user: OWNER, bucket, provider: broken });
   assert.equal(r.status, 502);
   assert.ok(!(await r.text()).includes('segredo'));
   assert.deepEqual([...bucket.m.keys()].map(k => k.split('/')[0]), ['usage']);
@@ -160,11 +303,10 @@ test('on demand: ceiling, bad input and provider failure never leave a broken cl
 test('on demand: simultaneous requests all count', async () => {
   const bucket = fakeBucket();
   const provider = google('k', async () => Response.json({ audioContent: mp3.toString('base64') }));
-  await makeAudio(post({ text: 'início', lang: 'pt' }), { bucket, provider });
   const texts = ['um', 'dois', 'três'];
-  await Promise.all(texts.map(text => makeAudio(post({ text, lang: 'pt' }), { bucket, provider })));
+  await Promise.all(texts.map(text => makeAudio(post({ text, lang: 'pt' }), { user: OWNER, bucket, provider })));
   const key = [...bucket.m.keys()].find(k => k.startsWith('usage/'));
-  assert.equal(JSON.parse(bucket.m.get(key))['chirp3-hd'], ['início', ...texts].join('').length);
+  assert.equal(JSON.parse(bucket.m.get(key))['chirp3-hd'], texts.join('').length);
 });
 
 test('a page declared in a language the detector does not know is taken at its word', async () => {

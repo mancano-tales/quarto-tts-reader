@@ -11,7 +11,13 @@ Há dois caminhos, que podem conviver:
 | Onde fica a chave | Segredo do Worker | Cofre do Windows |
 | Onde fica o áudio | Bucket R2 privado | Bucket R2 público, ou uma pasta do site |
 
-Nunca aponte `tts-reader-live` para um servidor sem login: qualquer visitante gastaria a cota.
+**Visitante nunca gasta a cota.** São três travas independentes, todas com teste:
+
+1. **Servidor**: `makeAudio` responde 403, sem tocar no bucket nem no Google, se o Worker não lhe entregar `user`, o e-mail de um login verificado. Recusa também pedido vindo de outra origem.
+2. **Player**: só pede gravação a um endereço da própria origem da página. Numa página pública com `tts-reader-audio`, o parágrafo sem gravação vai para a voz do navegador.
+3. **Chave**: existe só no Worker e no cofre do Windows. Não há como chamar o Google a partir da página.
+
+Ainda assim, não ponha `tts-reader-live` em site público: não serviria para nada.
 
 ## A chave (só o autor)
 
@@ -23,11 +29,11 @@ Nunca aponte `tts-reader-live` para um servidor sem login: qualquer visitante ga
 
 ## Página fechada: Worker
 
-`worker-route.mjs` traz `makeAudio` (grava sob demanda) e `serveAudio` (entrega o áudio, com `Range`, que o Safari exige). As duas supõem que o Worker já conferiu o login e a origem do POST. É preciso:
+`worker-route.mjs` traz `makeAudio` (grava sob demanda) e `serveAudio` (entrega o áudio, com `Range`, que o Safari exige). As duas ficam fechadas até receberem `user`, que o Worker tira do login verificado do Cloudflare Access (nunca de um cabeçalho ou cookie lido sem conferir). É preciso:
 
 - um bucket R2 privado ligado ao Worker como `AUDIO`;
 - `"compatibility_flags": ["nodejs_compat"]`;
-- as duas linhas de rota do comentário no topo do arquivo.
+- as linhas do comentário no topo do arquivo, com `await` na conferência do login.
 
 Na página Quarto:
 
@@ -58,6 +64,10 @@ node tools/recorded-audio/generate.mjs docs/posts/Texto.html --out audio --send 
 ```
 
 Depois envie a pasta `audio` para o endereço configurado, menos o `state.json`. Guarde esse arquivo: é ele que evita gravar e contar duas vezes. Num endereço de outro domínio, libere CORS (`GET`) para o site. `--mock` gera bipes no lugar da voz, para testar sem chave.
+
+## O que é gravado
+
+O texto da [versão para ouvir](../../README.md#the-listening-version), não o da tela: sem páginas, citações, URLs e BibTeX, e com as tabelas em frases. O gerador e o Worker recebem do próprio player esse texto pronto. Quem muda as opções do menu ⚙ ouve gravações diferentes; em página pública, a voz do navegador.
 
 ## Vozes
 

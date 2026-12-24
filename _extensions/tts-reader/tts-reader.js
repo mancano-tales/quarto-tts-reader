@@ -58,6 +58,7 @@
    * has already had to fix twice.
    */
   var DEFAULT_OPTS = {
+    listening: true,    // adapt the page to the ear — see "the listening version"
     citations: false,   // parenthetical citations — (Author, 2020)
     parens: true,       // any other parenthetical aside
     tables: true,       // table cells
@@ -65,6 +66,7 @@
     footnotes: true     // the notes section at the end of the document
   };
   var OPT_LABELS = {
+    listening: 'Adaptar para ouvir',
     citations: 'Citações',
     parens: 'Parênteses',
     tables: 'Tabelas',
@@ -262,11 +264,159 @@
     var parent = n.parentElement;
     if (!parent) return false;
     if (parent.closest(ALWAYS_SKIP)) return true;
+    if (opts.listening && parent.closest(listeningSkip())) return true;
     if (!opts.citations) {
       var cite = parent.closest('.citation');
       if (cite && isDroppableCitation(cite)) return true;
     }
     return false;
+  }
+
+  // ------------------------------------------------------ the listening version
+
+  /*
+   * A page made to be read is not a script to be heard. With opts.listening the
+   * spoken text is DERIVED from the page, by rules, and nothing on screen
+   * changes: what is skipped stays visible, and what is added (a column name, a
+   * full stop) exists only in the canonical string. Because wrapWords records
+   * offsets while building that string, the word highlight stays exact.
+   *
+   * The rules only drop references to other places (a page number, a citation,
+   * an address, a BibTeX entry), never something the text says. Two marks let
+   * the author overrule them, and both live in the document:
+   *   `::: {.tts-skip}`          not heard
+   *   `::: {tts="other words"}`  heard in these words instead (highlights as a
+   *                              block; the words on screen are not the ones said)
+   * and `tts-reader-skip`, a CSS selector, does the first for a whole site.
+   */
+  var skipSelector = null;
+  function listeningSkip() {
+    if (skipSelector === null) {
+      skipSelector = '.tts-skip, .tts-technical, .header-section-number, .quarto-title-meta';
+      var meta = document.querySelector('meta[name="tts-reader-skip"]');
+      if (meta && meta.content) {
+        try {
+          document.querySelector(meta.content);
+          skipSelector += ', ' + meta.content;
+        } catch (e) { console.warn('tts-reader-skip: seletor inválido: ' + meta.content); }
+      }
+      // A BibTeX entry is for copying. Its callout is technical data, and so is
+      // the heading or caption line that does nothing but introduce it.
+      var entries = document.querySelectorAll('pre.bibtex');
+      for (var i = 0; i < entries.length; i++) {
+        var box = entries[i].closest('.callout');
+        if (box) box.classList.add('tts-technical');
+        var outer = box || entries[i].closest('.code-copy-outer-scaffold') ||
+          entries[i].closest('div.sourceCode') || entries[i];
+        var before = outer.previousElementSibling;
+        if (before && /bibtex/i.test(before.textContent) && before.textContent.length < 80) {
+          before.classList.add('tts-technical');
+        }
+      }
+    }
+    return skipSelector;
+  }
+
+  /*
+   * References typed as plain text, which citeproc never saw: "[pp. 797–798]",
+   * "[§3–§5]", "(Muller e Kogan, 2010; Lafleur 2017, p. 110)". An aside counts as
+   * a citation only if EVERY part of it is names followed by a year; "(Ideb
+   * cresceu em 2015)" and "Evans (1995)" are the sentence speaking, and stay.
+   */
+  var CAP = '[A-Z\\u00C0-\\u00DE\\u0100-\\u017F]';
+  var NAME = '(?:(?:de|da|do|dos|das|di|del|van|von|der|den|la|le)\\s)*' + CAP + "[A-Za-z\\u00C0-\\u024F.'’‑-]*";
+  var YEAR = '(?:1[5-9]|20)\\d\\d[a-z]?(?:/\\d{4})?';
+  var CITATION_RE = new RegExp(
+    '^(?:(?:ver|ver também|see|see also|cf\\.|e\\.g\\.,?|p\\. ex\\.,?|citando|apud|conforme)\\s)?' +
+    NAME + '(?:(?:,\\s(?:(?:e|and|&)\\s)?|\\s(?:(?:e|and|&)\\s)?)' + NAME + ')*(?:,?\\set al\\.?)?' +
+    ',?\\s' + YEAR + '(?:,\\s' + YEAR + ')*(?:(?:,\\s|:\\s?)(?:pp?\\.|cap\\.|§)?\\s?[\\d–-]+(?:,\\s[\\d–-]+)*)?$');
+  var LOCATOR_RE = /^(?:(?:pp?|págs?|caps?|chs?|vol|n)\.\s?|§+\s?|seç(?:ão|ões)\s)[\dxvi.,;:§–‑\s-]*\d[\dxvi.,;:§p–‑\s-]*$/i;
+  var URL_RE = /(?:https?:\/\/|www\.|doi:\s?10\.)\S*[^\s.,;:)\]]/gi;
+
+  function isReference(aside) {
+    var text = aside.slice(1, -1).replace(/\s+/g, ' ').trim();
+    if (LOCATOR_RE.test(text)) return true;
+    if (aside.charAt(0) === '[') return text.length < 40 && /§|\bpp?\.\s?\d/.test(text);
+    return !opts.citations && text.length < 1000 && text.split(/\s*;\s*/).every(function (part) {
+      return CITATION_RE.test(part);
+    });
+  }
+
+  // [start, end) ranges of `raw`, the block's text as it stands on the page,
+  // that are not spoken. Sorted and never overlapping.
+  function silentRanges(el, raw) {
+    var out = [];
+    if (!opts.listening) return out;
+    // Quarto prints the full reference as the subtitle of a reading note. Said
+    // after the title, only the author and the year are news.
+    if (el.classList.contains('subtitle')) {
+      var ref = /^.{3,200}?\(\d{4}[a-z]?\)(?=\..*(?:doi|https?:))/i.exec(raw.replace(/\s/g, ' '));
+      if (ref) return [[ref[0].length, raw.length]];
+    }
+    var m, asides = /\([^()]*\)|\[[^\[\]]*\]/g;
+    while ((m = asides.exec(raw))) if (isReference(m[0])) out.push([m.index, m.index + m[0].length]);
+    URL_RE.lastIndex = 0;
+    while ((m = URL_RE.exec(raw))) out.push([m.index, m.index + m[0].length]);
+    out.sort(function (a, b) { return a[0] - b[0]; });
+    out = out.filter(function (r, i) { return !i || r[0] >= out[i - 1][1]; });
+    // The space before goes too, or the full stop after it would stand alone.
+    out.forEach(function (r) { while (r[0] > 0 && /\s/.test(raw.charAt(r[0] - 1))) r[0]--; });
+    return out;
+  }
+
+  /*
+   * Tables are heard one ROW at a time, as sentences: "Métodos. Raciocínio
+   * analítico: … Conteúdo: …". Cell by cell, the listener would have to hold the
+   * grid in mind. The first cell names the row and needs no label. The first row
+   * says the name of every column; after that a name is repeated only where it
+   * helps: before a bare number, or in a column whose cells are much longer than
+   * their heading. Repeating it before three-word cells buries the content.
+   *
+   * null = not a plain grid (merged cells, a table inside another, layout
+   * tables), which is read cell by cell as before.
+   */
+  var tableLabels = new WeakMap();
+  function labelsOf(table) {
+    if (tableLabels.has(table)) return tableLabels.get(table);
+    var rows = Array.prototype.slice.call(table.rows);
+    var head = table.tHead && table.tHead.rows.length === 1 ? table.tHead.rows[0] : null;
+    var plain = head && !table.querySelector('table') && !table.parentElement.closest('table') &&
+      rows.every(function (r) {
+        return r.cells.length === head.cells.length && Array.prototype.every.call(r.cells, function (c) {
+          return c.colSpan === 1 && c.rowSpan === 1;
+        });
+      });
+    var labels = null;
+    if (plain) {
+      var body = rows.filter(function (r) { return r !== head; });
+      labels = Array.prototype.map.call(head.cells, function (th, i) {
+        var name = th.textContent.replace(/\s+/g, ' ').trim();
+        var sizes = body.map(function (r) { return r.cells[i].textContent.trim().length; })
+          .sort(function (a, b) { return a - b; });
+        return { name: name, always: sizes[sizes.length >> 1] >= 3 * name.length };
+      });
+      labels.first = body[0];
+    }
+    tableLabels.set(table, labels);
+    return labels;
+  }
+
+  // Cells of a row that is spoken as one block, or null.
+  function rowCells(el) {
+    if (el.tagName !== 'TR' || !opts.listening) return null;
+    var table = el.closest('table');
+    return table && labelsOf(table) && el.parentElement !== table.tHead ? el.cells : null;
+  }
+
+  function ownText(el) {
+    if (!opts.listening) return '';
+    var words = el.getAttribute('data-tts');
+    // Pandoc moves a heading's attributes to the <section> that it opens.
+    var section = el.parentElement;
+    if (!words && section && section.tagName === 'SECTION' && section.firstElementChild === el) {
+      words = section.getAttribute('data-tts');
+    }
+    return words && words.trim() ? words.replace(/\s+/g, ' ').trim() : '';
   }
 
   function ownedTextNodes(el) {
@@ -331,18 +481,31 @@
   function focusedBlockIndex() {
     var el = document.activeElement;
     if (!el || !el.closest) return -1;
-    var block = el.closest(BLOCK_SELECTOR);
+    var block = el.closest('.tts-readable');
     return block ? blocks.indexOf(block) : -1;
   }
 
   function collectBlocks() {
     var root = document.querySelector('main') || document.body;
-    var all = Array.prototype.slice.call(root.querySelectorAll(BLOCK_SELECTOR));
+    var all = Array.prototype.slice.call(root.querySelectorAll(BLOCK_SELECTOR + ', tr, div[data-tts]'));
     blocks = all.filter(function (el) {
       if (el.closest('#tts-reader-bar')) return false;
+      if (!opts.tables && el.tagName === 'TR') return false;
       if (!opts.tables && (el.tagName === 'TD' || el.tagName === 'TH')) return false;
       if (!opts.captions && el.tagName === 'FIGCAPTION') return false;
       if (!opts.footnotes && el.closest('.footnotes')) return false;
+      if (opts.listening) {
+        if (el.closest(listeningSkip())) return false;
+        // Spoken by an ancestor: words written for a whole div, or a table row.
+        for (var up = el.parentElement; up && up !== root; up = up.parentElement) {
+          if (up.tagName === 'DIV' ? ownText(up) : rowCells(up)) return false;
+        }
+        if (ownText(el)) return true;
+        if (rowCells(el)) return /\S/.test(el.textContent);
+        var table = /^T[HD]$/.test(el.tagName) && el.closest('table');
+        if (table && labelsOf(table)) return false;     // the heading row: its names are said in the rows
+      }
+      if (el.tagName === 'TR' || el.tagName === 'DIV') return false;
       return ownedTextNodes(el).some(function (n) {
         return n.nodeValue && n.nodeValue.trim().length > 0;
       });
@@ -374,6 +537,11 @@
       delete el.dataset.ttsPrepared;
       blockText['delete'](el);
     });
+    // Another setting may make another set of blocks.
+    blocks.forEach(function (el) {
+      el.classList.remove('tts-readable');
+      el.removeAttribute('tabindex');
+    });
   }
 
   function applyOpts() {
@@ -403,9 +571,7 @@
    * fragment the sentence highlighting at meaningless points.
    */
   function wrapWords(el) {
-    // Only the block's own text — never a nested block's, which belongs to that
-    // block and is spoken when the reader reaches it. See ownedTextNodes.
-    var nodes = ownedTextNodes(el);
+    if (ownText(el)) return ownText(el);
 
     var canonical = '';
     var offset = 0;
@@ -422,10 +588,48 @@
       }
     }
 
-    nodes.forEach(function (node) {
-      var value = node.nodeValue;
-      if (!value) return;
-      var frag = document.createDocumentFragment();
+    // Words that are heard and not shown.
+    function say(words) { canonical += words; offset += words.length; }
+
+    function wrapNodes(nodes) {
+      var ranges = silentRanges(el, nodes.map(function (n) { return n.nodeValue; }).join(''));
+      var at = 0;
+      nodes.forEach(function (node) {
+        var value = node.nodeValue;
+        if (!value) return;
+        var frag = document.createDocumentFragment();
+        var own = node.parentElement.closest('[data-tts]');
+        if (own && own !== el && el.contains(own) && ownText(own)) {
+          // Other words for a stretch of the sentence: said once, all of it lit.
+          if (own !== lastOwn) { ownStart = offset; say(ownText(own)); lastOwn = own; }
+          frag.appendChild(wordSpan(value, ownStart));
+        } else {
+          var from = 0;
+          ranges.forEach(function (r) {
+            var a = Math.max(r[0] - at, from), b = Math.min(r[1] - at, value.length);
+            if (b <= a) return;
+            wrapText(value.slice(from, a), frag);
+            frag.appendChild(document.createTextNode(value.slice(a, b)));
+            from = b;
+          });
+          wrapText(value.slice(from), frag);
+        }
+        at += value.length;
+        node.parentNode.replaceChild(frag, node);
+      });
+    }
+
+    var lastOwn = null, ownStart = 0;
+
+    function wordSpan(text, start) {
+      var span = document.createElement('span');
+      span.className = 'tts-word';
+      span.textContent = text;
+      span.dataset.offset = String(start);
+      return span;
+    }
+
+    function wrapText(value, frag) {
       // Brackets are split out as their own tokens so depth changes land on
       // boundaries. Splitting on whitespace alone would speak "(Author," and
       // drop "2020)", cutting the aside in half.
@@ -453,19 +657,37 @@
           return;
         }
 
-        var span = document.createElement('span');
-        span.className = 'tts-word';
-        span.textContent = part;
-        span.dataset.offset = String(offset);
-        frag.appendChild(span);
-        canonical += part;
-        offset += part.length;
+        frag.appendChild(wordSpan(part, offset));
+        say(part);
       });
+    }
 
-      node.parentNode.replaceChild(frag, node);
+    var cells = rowCells(el);
+    if (!cells) {
+      // Only the block's own text — never a nested block's, which belongs to that
+      // block and is spoken when the reader reaches it. See ownedTextNodes.
+      wrapNodes(ownedTextNodes(el));
+      return canonical;
+    }
+
+    var labels = labelsOf(el.closest('table'));
+    Array.prototype.forEach.call(cells, function (cell, i) {
+      var text = cell.textContent.trim();
+      if (!text) return;
+      var label = labels[i], bare = !/[A-Za-z\u00C0-\u024F]{3}/.test(text);
+      if (i && label.name && (bare || label.always || labels.first === el)) say(label.name + ': ');
+      // Paragraphs and list items inside the cell are part of its sentence.
+      [cell].concat(Array.prototype.slice.call(cell.querySelectorAll(BLOCK_SELECTOR))).forEach(function (part) {
+        depth = 0;
+        wrapNodes(ownedTextNodes(part));
+        pushSpace();
+      });
+      canonical = canonical.replace(/\s+$/, '');
+      if (canonical && !/[.!?;:…]["”’)]?$/.test(canonical)) canonical += '.';
+      offset = canonical.length;
+      pushSpace();
     });
-
-    return canonical;
+    return canonical.trim();
   }
 
   /*
@@ -692,8 +914,24 @@
     return (sel && parseFloat(sel.value)) || 1;
   }
 
+  // Reading inside a folded callout lit up words nobody could see. Classes and not
+  // a click on its header: no animation, so the scrolling below lands right.
+  function unfold(el) {
+    for (var p = el.parentElement; p; p = p.parentElement) {
+      if (p.tagName === 'DETAILS') p.open = true;
+      if (!p.classList.contains('callout-collapse') || p.classList.contains('show')) continue;
+      p.classList.add('show');
+      var header = p.previousElementSibling;
+      if (header) {
+        header.classList.remove('collapsed');
+        header.setAttribute('aria-expanded', 'true');
+      }
+    }
+  }
+
   function enterBlock(index, el) {
     clearAllHighlight();
+    unfold(el);
     // Respect prefers-reduced-motion: smooth scrolling on every block is
     // exactly the kind of unrequested motion that triggers vestibular
     // discomfort. Jump instead of animating when the reader asked for that.
@@ -743,6 +981,7 @@
     player.onended = function () {
       if (!mine()) return;
       stopTimers();
+      activeClip = null;        // the next block may belong to the browser voice
       currentIndex = index + 1;
       if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
       else stop();
@@ -1502,7 +1741,7 @@
   function onPointerOver(e) {
     // Prepare the block under the pointer so that, by the time a click lands,
     // its words already carry offsets and click-to-word is an exact lookup.
-    var el = e.target.closest ? e.target.closest(BLOCK_SELECTOR) : null;
+    var el = e.target.closest ? e.target.closest('.tts-readable') : null;
     if (el && blocks.indexOf(el) !== -1) ensurePrepared(el);
   }
 
@@ -1538,7 +1777,7 @@
     var sel = window.getSelection();
     if (sel && sel.toString().trim().length > 0) return;   // user is selecting text
 
-    var el = e.target.closest(BLOCK_SELECTOR);
+    var el = e.target.closest('.tts-readable');
     if (!el) return;
     var index = blocks.indexOf(el);
     if (index === -1) return;
@@ -1638,7 +1877,7 @@
    * wherever the cursor was last parked.
    */
   function onFocusIn(e) {
-    var index = e.target && e.target.closest ? blocks.indexOf(e.target.closest(BLOCK_SELECTOR)) : -1;
+    var index = e.target && e.target.closest ? blocks.indexOf(e.target.closest('.tts-readable')) : -1;
     if (index !== -1 && index !== keyboardBlockIndex) setKeyboardCursor(index, false);
   }
 

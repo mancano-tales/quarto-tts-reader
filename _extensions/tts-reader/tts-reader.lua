@@ -24,6 +24,9 @@
   the player is exactly the browser-voice one. `tts-reader-live` adds the address
   of a server on the SAME site that makes missing recordings on demand; it is for
   pages behind a login, since every block played is text sent and quota spent.
+
+  `tts-reader-skip`, also optional: a CSS selector of what is not heard on these
+  pages. The listening rules themselves live in tts-reader.js.
 ]]
 
 local function is_enabled(meta)
@@ -75,6 +78,11 @@ function Pandoc(doc)
   })
 
   announce_audio(doc.meta)
+
+  local skip = doc.meta['tts-reader-skip'] and pandoc.utils.stringify(doc.meta['tts-reader-skip']) or ''
+  if skip ~= '' then
+    quarto.doc.include_text('in-header', string.format('<meta name="tts-reader-skip" content="%s">', attribute(skip)))
+  end
 
   return doc
 end
