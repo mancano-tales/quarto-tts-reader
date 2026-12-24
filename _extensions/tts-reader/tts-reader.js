@@ -730,7 +730,11 @@
     clearWordHighlight();
 
     var spans = el.querySelectorAll('.tts-word');
-    if (!spans.length) return;
+    if (!spans.length) {
+      // Heard in other words (see ownText): there is no word to light, so all of it is.
+      if (ownText(el)) el.classList.add('tts-block-active');
+      return;
+    }
 
     // Exact lookup against each span's recorded offset. If the index lands on
     // whitespace between words, fall back to the last word that started at or

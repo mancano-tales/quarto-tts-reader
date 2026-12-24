@@ -202,6 +202,23 @@ test('changing the speed reaches the browser voice after a recorded paragraph', 
   assert.deepEqual(rates, [1, 2]);
 });
 
+test('a block heard in other words lights up whole, even with a voice that reports words', async () => {
+  const dom = new JSDOM(page('<p data-tts="Escrito para ouvir.">Na tela</p>', 'pt'), { url: 'https://x.test/', runScripts: 'outside-only' });
+  const { window } = dom;
+  const done = new Promise(resolve => {
+    window.speechSynthesis = { getVoices: () => [], cancel() {}, speak(u) { setTimeout(() => { u.onstart?.(); u.onboundary?.({ name: 'word', charIndex: 8 }); resolve(u.text); }, 1); } };
+  });
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  window.Element.prototype.scrollIntoView = () => {};
+  window.fetch = async () => ({ ok: false });
+  window.eval(readFileSync(new URL('../../_extensions/tts-reader/tts-reader.js', import.meta.url), 'utf8'));
+  await new Promise(r => setTimeout(r, 50));
+  window.document.getElementById('tts-play').click();
+  assert.equal(await done, 'Escrito para ouvir.');
+  assert.ok(window.document.querySelector('p').classList.contains('tts-block-active'));
+  window.close();
+});
+
 const heard = async body => [...(await extract(page(body))).blocks].map(b => b.text);   // an array of this realm, not jsdom's
 
 test('listening version: references are not heard, and everything the text says is', async () => {
