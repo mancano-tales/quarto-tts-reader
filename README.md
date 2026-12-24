@@ -78,10 +78,13 @@ so PDF and DOCX output is untouched whatever the flag says.
 | Click a word | Starts reading from that word — can be switched off in the ⚙ menu |
 
 The language filter groups by the primary subtag, so choosing `pt` shows both
-`pt-BR` and `pt-PT` voices. It starts on the document's own `lang` when the
-browser has voices for it, and on `Todos` otherwise — a document that never
-declared `lang:` gets `lang="en"` from Quarto, and filtering that strictly would
-hide every voice the reader actually wants. Changing the filter never interrupts
+`pt-BR` and `pt-PT` voices. It starts on the language the text is actually
+written in (Portuguese, English and Spanish are recognised; any other declared
+`lang` is trusted), because a document that never declared `lang:` gets
+`lang="en"` from Quarto. Until you pick a voice, the player takes the best one
+for that language: Microsoft Natural first, then other online voices. Online
+voices send the text to their maker; pick a local one for confidential pages.
+Changing the filter never interrupts
 what is playing: the voice being spoken stays in the list even when the filter
 excludes it, until you pick a different one.
 
@@ -122,14 +125,71 @@ The reading cursor is a single Tab stop by design: a chapter holds thousands of
 words and hundreds of paragraphs, and making each one focusable would bury the
 page under Tab stops for the people who navigate by keyboard.
 
+## Recorded audio (optional)
+
+Pages can also play premium audio made once per paragraph and stored, with the
+browser voice as the fallback for anything not recorded. It needs a Google Cloud
+key of your own, which never reaches the page. Setup, in Portuguese:
+[tools/recorded-audio](tools/recorded-audio/README.md).
+
+| Metadata | What it does |
+|---|---|
+| `tts-reader-audio` | Address where the recordings live |
+| `tts-reader-live` | Address, on the same site and **behind a login**, that records missing paragraphs on demand |
+| `tts-reader-voices` | Voices that server offers in the menu, such as `"Kore (feminina), Charon (masculina)"` |
+
+Without them, nothing changes. **Natural voices exist only in Microsoft Edge**;
+Chrome lists Windows' and Google's own.
+
+## The listening version
+
+A page made to be read is not a script to be heard. By default the player
+adapts what it says, and changes nothing on screen. "Adaptar para ouvir", in the
+⚙ menu, turns this off.
+
+| On the page | What is heard |
+|---|---|
+| `[pp. 797–798]`, `(§3)`, URLs and DOIs | Nothing |
+| `(Muller & Kogan, 2010)` typed as plain text | Nothing, unless "Citações" is on |
+| `Evans (1995) argues`, `(after 1989)` | Read: the sentence needs them |
+| BibTeX entry and its callout, date, section number | Nothing |
+| A full reference as the subtitle | Author and year |
+| A table | One row at a time, as sentences. Column names in the first row; afterwards only before numbers and long cells |
+
+A folded callout opens when the reading reaches it. Tables with merged cells are
+read cell by cell. The rules can be wrong: `(Diadema, 1982)` looks like a
+citation. When they are, or when a passage deserves its own wording, say so in
+the document:
+
+```markdown
+A drop of [7.3 p.p.]{tts="seven point three percentage points"}.
+
+::: {tts="The table shows that the effect exists only among appointees."}
+| ... |
+:::
+
+::: {.tts-skip}
+Seen, not heard.
+:::
+```
+
+The words of `tts=` replace the ones on screen, so there the whole passage
+lights up instead of each word. For a whole site, `tts-reader-skip` takes a CSS
+selector, in `_quarto.yml` or a folder's `_metadata.yml`:
+
+```yaml
+tts-reader-skip: "#mapa-argumentativo"
+```
+
 ## Known limitations
 
 **Word-level highlighting depends on the voice.** Browsers expose two kinds:
 local voices, which run on your machine, and remote ones (Microsoft "Natural"
 and "Online", Google voices) which stream from the network. Remote voices sound
-considerably better, and frequently **do not report word boundaries at all** —
-the browser simply never fires the event the highlighting depends on. When that
-happens the player detects it and shades the whole block instead of the current
+considerably better, and some **do not report word boundaries at all** —
+the browser simply never fires the event the highlighting depends on. (Edge's
+Portuguese Natural voices did report every word when measured in Edge 159, in
+December 2026.) When that happens the player detects it and shades the whole block instead of the current
 word, and reading continues normally. This is a limitation of the speech API,
 not something this extension can fix. If per-word highlighting matters more to
 you than voice quality, pick a local voice.

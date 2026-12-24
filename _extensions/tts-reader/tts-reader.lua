@@ -18,6 +18,15 @@
        It is the ONLY way to opt out of a registered filter, so it must keep
        working; never remove it, and keep it failing OPEN (anything that is not
        false/no/0 enables) so a typo cannot silently kill the player.
+
+  And one address, optional: `tts-reader-audio`, where the recordings made by
+  tools/recorded-audio live. Only the address is written to the page; without it
+  the player is exactly the browser-voice one. `tts-reader-live` adds the address
+  of a server on the SAME site that makes missing recordings on demand; it is for
+  pages behind a login, since every block played is text sent and quota spent.
+
+  `tts-reader-skip`, also optional: a CSS selector of what is not heard on these
+  pages. The listening rules themselves live in tts-reader.js.
 ]]
 
 local function is_enabled(meta)
@@ -29,16 +38,54 @@ local function is_enabled(meta)
   return value ~= 'false' and value ~= 'no' and value ~= '0'
 end
 
+local function attribute(value)
+  return (value:gsub('&', '&amp;'):gsub('"', '&quot;'):gsub('<', '&lt;'))
+end
+
+-- Announce the recordings: the base address, plus this page's path inside the
+-- project without extension ("posts/Arretche2002"), which names its manifest.
+local function announce_audio(meta)
+  if meta['tts-reader-audio'] == nil then return end
+  local base = pandoc.utils.stringify(meta['tts-reader-audio'])
+  if base == '' then return end
+
+  local input = quarto.doc.input_file
+  local root = quarto.project and quarto.project.directory
+  local page = root and pandoc.path.make_relative(input, root) or pandoc.path.filename(input)
+  page = pandoc.path.split_extension(page):gsub('\\', '/')
+
+  -- A relative address counts from the site root, not from the page.
+  if not base:match('^%a[%w+.-]*:') and base:sub(1, 1) ~= '/' then
+    base = ((quarto.project and quarto.project.offset) or '.') .. '/' .. base
+  end
+
+  local live = meta['tts-reader-live'] and pandoc.utils.stringify(meta['tts-reader-live']) or ''
+  if live ~= '' then live = string.format(' data-live="%s"', attribute(live)) end
+  -- "Kore (feminina), Charon (masculina)": the voices that server offers in the menu.
+  local voices = meta['tts-reader-voices'] and pandoc.utils.stringify(meta['tts-reader-voices']) or ''
+  if live ~= '' and voices ~= '' then live = live .. string.format(' data-voices="%s"', attribute(voices)) end
+
+  quarto.doc.include_text('in-header', string.format(
+    '<meta name="tts-reader-audio" content="%s" data-page="%s"%s>', attribute(base), attribute(page), live))
+end
+
 function Pandoc(doc)
   if not quarto.doc.is_format('html:js') then return doc end
   if not is_enabled(doc.meta) then return doc end
 
   quarto.doc.add_html_dependency({
     name = 'tts-reader',
-    version = '2.3.0',
+    version = '2.4.0',
     scripts = { { path = 'tts-reader.js', attribs = { defer = 'true' } } },
     stylesheets = { 'tts-reader.css' }
   })
+
+  announce_audio(doc.meta)
+
+  local skip = doc.meta['tts-reader-skip'] and pandoc.utils.stringify(doc.meta['tts-reader-skip']) or ''
+  if skip ~= '' then
+    quarto.doc.include_text('in-header', string.format('<meta name="tts-reader-skip" content="%s">', attribute(skip)))
+  end
 
   return doc
 end

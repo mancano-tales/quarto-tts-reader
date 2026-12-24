@@ -21,3 +21,6 @@ desktop.ini
 *.swp
 
 /.luarc.json
+
+# tools/recorded-audio
+/tools/recorded-audio/node_modules/
