@@ -40,7 +40,12 @@ Na página Quarto:
 ```yaml
 tts-reader-audio: /audio/
 tts-reader-live: /api/tts
+tts-reader-voices: "Kore (feminina), Charon (masculina)"   # opcional: vozes no menu do player
 ```
+
+As vozes aceitas são as de `CHOICES`, em `providers.mjs`. Cada voz grava e conta em separado.
+
+Para o espaço não crescer sem fim, apague os áudios antigos do bucket por regra: `npx wrangler r2 bucket lifecycle add <bucket> delete-old-audio live/ --expire-days 365`. O que for apagado é gravado de novo quando alguém ouvir.
 
 Numa página que não é Quarto, carregue `tts-reader.js` e `tts-reader.css` e ponha no `<head>`:
 

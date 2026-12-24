@@ -136,6 +136,7 @@ key of your own, which never reaches the page. Setup, in Portuguese:
 |---|---|
 | `tts-reader-audio` | Address where the recordings live |
 | `tts-reader-live` | Address, on the same site and **behind a login**, that records missing paragraphs on demand |
+| `tts-reader-voices` | Voices that server offers in the menu, such as `"Kore (feminina), Charon (masculina)"` |
 
 Without them, nothing changes. **Natural voices exist only in Microsoft Edge**;
 Chrome lists Windows' and Google's own.

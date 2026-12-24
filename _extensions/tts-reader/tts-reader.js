@@ -87,7 +87,7 @@
    * "read aloud:" — which is not what any of them means.
    */
   var VOICE_KEY = 'tts-reader-voice';
-  var RECORDED_KEY = 'tts-reader-recorded';   // 'false' = prefers a browser voice
+  var RECORDED_KEY = 'tts-reader-recorded';   // the recorded voice; 'false' = prefers a browser one
   var RATE_KEY = 'tts-reader-rate';
   var LANG_KEY = 'tts-reader-lang';
   var CLICK_KEY = 'tts-reader-click-to-read';
@@ -149,7 +149,7 @@
   // Recorded audio (see loadRecorded). `recorded` stays null on pages without it,
   // and then nothing below behaves differently from a browser-voice-only player.
   var RECORDED = 'recorded';      // value of its entry in the voice list
-  var recorded = null;            // { base, label, clips, live }
+  var recorded = null;            // { base, label, clips, live, voices }
   var requested = {};             // text key -> promise of a clip made on demand
   var player = null;              // ONE <audio>, reused: iOS only lets an element
                                   // play unprompted after a tap has played it once
@@ -177,9 +177,19 @@
       v.name.indexOf('Natural') !== -1);
   }
 
+  // 'recorded', or 'recorded:Kore' where the page's server offers several voices.
+  function isRecorded(value) {
+    return value === RECORDED || String(value).indexOf(RECORDED + ':') === 0;
+  }
+
   function usingRecorded() {
     var sel = document.getElementById('tts-voice');
-    return !!recorded && !!sel && sel.value === RECORDED;
+    return !!recorded && !!sel && isRecorded(sel.value);
+  }
+
+  // The name after the colon: what the server is asked for. '' = its default.
+  function recordedVoice() {
+    return document.getElementById('tts-voice').value.slice(RECORDED.length + 1);
   }
 
   function selectedVoice() {
@@ -187,7 +197,7 @@
     if (!sel || !sel.value) return null;
     // Blocks without a recording still need a voice of the right language; null
     // would hand them to the system default.
-    var standIn = sel.value === RECORDED;
+    var standIn = isRecorded(sel.value);
     var wanted = standIn ? chosenVoice : sel.value;
     for (var i = 0; i < voices.length; i++) {
       if (voiceKey(voices[i]) === wanted &&
@@ -808,7 +818,8 @@
     var live = meta.getAttribute('data-live');
     live = live ? new URL(live, document.baseURI) : null;
     if (live && live.origin === window.location.origin) {
-      recorded = { base: base, label: 'gerada ao ouvir', clips: {}, live: live.href };
+      recorded = { base: base, label: 'gerada ao ouvir', clips: {}, live: live.href,
+        voices: (meta.getAttribute('data-voices') || '').split(',').map(function (v) { return v.trim(); }).filter(Boolean) };
       populateVoices();
     }
     if (!meta.getAttribute('data-page')) return;
@@ -818,14 +829,21 @@
       if (!m || m.version !== 1 || !m.clips) return;
       var made = recorded ? recorded.clips : {};
       for (var k in made) m.clips[k] = made[k];
-      recorded = { base: base, label: String(m.label || ''), clips: m.clips, live: recorded && recorded.live };
+      recorded = { base: base, label: String(m.label || ''), clips: m.clips, live: recorded && recorded.live,
+        voices: recorded ? recorded.voices : [], made: true };
       populateVoices();
     })['catch'](function () { /* no recording: the browser voice is the player */ });
   }
 
+  // Each voice has its own clips of the same text.
+  function clipKey(text) {
+    var name = recordedVoice();
+    return (name ? name + '/' : '') + textKey(text);
+  }
+
   function clipFor(index) {
     if (!usingRecorded() || !blocks[index]) return null;
-    var key = textKey(textOf(blocks[index]));
+    var key = clipKey(textOf(blocks[index]));
     return Object.prototype.hasOwnProperty.call(recorded.clips, key) ? recorded.clips[key] : null;
   }
 
@@ -839,13 +857,15 @@
     var ready = clipFor(index);
     if (ready) return Promise.resolve(ready);
     var text = textOf(blocks[index]).trim();
-    var key = textKey(text);
+    var key = clipKey(text);
+    var asked = { text: text, lang: guessLang(text) || documentLang() };
+    if (recordedVoice()) asked.voice = recordedVoice();
     if (!text) return Promise.resolve(null);
     if (!requested[key]) {
       requested[key] = window.fetch(recorded.live, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: text, lang: guessLang(text) || documentLang() })
+        body: JSON.stringify(asked)
       }).then(function (r) { return r.ok ? r.json() : null; }).then(function (clip) {
         if (!clip || !clip.src || !(clip.d > 0) || !clip.t) throw new Error('no clip');
         recorded.clips[key] = clip;
@@ -1355,12 +1375,12 @@
     voice.addEventListener('change', function () {
       // Two separate memories: picking the recording on one page must not erase
       // the browser voice the reader likes on pages that have none.
-      if (recorded) writeStored(RECORDED_KEY, voice.value === RECORDED ? 'true' : 'false');
-      if (voice.value !== RECORDED) {
+      if (recorded) writeStored(RECORDED_KEY, isRecorded(voice.value) ? voice.value : 'false');
+      if (!isRecorded(voice.value)) {
         chosenVoice = voice.value;
         writeStored(VOICE_KEY, voice.value);
       }
-      restartHere();
+      if (isSpeaking && !isPaused) startFrom(currentIndex, lastCharIndex);
     });
 
     right.appendChild(rateLabel);
@@ -1683,7 +1703,7 @@
     // change is only wanted when the reader asks for one.
     var active = '';
     if (isSpeaking && !isPaused) {
-      if (usingRecorded()) active = RECORDED;
+      if (usingRecorded()) active = sel.value;
       else if (activeUtterance && activeUtterance.voice) active = voiceKey(activeUtterance.voice);
     }
 
@@ -1701,7 +1721,7 @@
      * interrupt or change what is being read.
      */
     var keepsActive = shown.some(function (v) { return voiceKey(v) === active; });
-    if (active && active !== RECORDED && !keepsActive) {
+    if (active && !isRecorded(active) && !keepsActive) {
       voices.forEach(function (v) { if (voiceKey(v) === active) shown.unshift(v); });
     }
 
@@ -1716,11 +1736,16 @@
     sel.innerHTML = '';
     // The recording is listed whatever the language filter says: it belongs to
     // this page, so it is already in the page's language.
-    if (recorded) {
+    function offer(value, label) {
       var rec = document.createElement('option');
-      rec.value = RECORDED;
-      rec.textContent = '★ Gravada: ' + recorded.label;
+      rec.value = value;
+      rec.textContent = '★ ' + label;
       sel.appendChild(rec);
+    }
+    if (recorded) {
+      if (recorded.made || !recorded.voices.length) offer(RECORDED, 'Gravada: ' + recorded.label);
+      // "Kore (feminina)": the first word is the name, all of it is the label.
+      recorded.voices.forEach(function (v) { offer(RECORDED + ':' + v.split(' ')[0], 'Google ' + v); });
     }
     ordered.forEach(function (v) {
       var o = document.createElement('option');
@@ -1731,7 +1756,8 @@
 
     var fallback = bestVoice(ordered);
     var candidates = [active,
-      recorded && readStored(RECORDED_KEY) !== 'false' ? RECORDED : '',
+      recorded && isRecorded(readStored(RECORDED_KEY)) ? readStored(RECORDED_KEY) : '',
+      recorded && readStored(RECORDED_KEY) !== 'false' ? sel.options[0].value : '',
       chosenVoice, fallback ? voiceKey(fallback) : ''];
     for (var i = 0; i < candidates.length; i++) {
       if (!candidates[i]) continue;

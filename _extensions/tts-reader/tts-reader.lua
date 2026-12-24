@@ -61,6 +61,9 @@ local function announce_audio(meta)
 
   local live = meta['tts-reader-live'] and pandoc.utils.stringify(meta['tts-reader-live']) or ''
   if live ~= '' then live = string.format(' data-live="%s"', attribute(live)) end
+  -- "Kore (feminina), Charon (masculina)": the voices that server offers in the menu.
+  local voices = meta['tts-reader-voices'] and pandoc.utils.stringify(meta['tts-reader-voices']) or ''
+  if live ~= '' and voices ~= '' then live = live .. string.format(' data-voices="%s"', attribute(voices)) end
 
   quarto.doc.include_text('in-header', string.format(
     '<meta name="tts-reader-audio" content="%s" data-page="%s"%s>', attribute(base), attribute(page), live))

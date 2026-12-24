@@ -129,6 +129,9 @@ function joinWav(parts) {
 
 export const DEFAULT_VOICES = { pt: 'pt-BR-Chirp3-HD-Kore', en: 'en-US-Chirp3-HD-Kore' };
 
+// Chirp 3 HD voices the reader may choose from; every one exists in pt-BR and en-US.
+export const CHOICES = ['Kore', 'Aoede', 'Leda', 'Charon', 'Puck', 'Orus'];
+
 // 45% of the free quota for each of the two recorders (generate.mjs and the Worker), which keep separate counts of the
 // same quota. The remaining 10% covers races and the time zone in which Google turns the month.
 export const ceiling = tier => Math.floor(tier.free * 0.45);

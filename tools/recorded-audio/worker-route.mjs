@@ -9,7 +9,7 @@
 //   if (url.pathname === '/api/tts') return makeAudio(req, { user, bucket: env.AUDIO, provider: google(env.GOOGLE_TTS_API_KEY) });
 //   if (url.pathname.startsWith('/audio/')) return serveAudio(req, { user, bucket: env.AUDIO });
 //
-import { DEFAULT_VOICES, billable, ceiling, record, tierOf } from './providers.mjs';
+import { CHOICES, DEFAULT_VOICES, billable, ceiling, record, tierOf } from './providers.mjs';
 
 const answer = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 // A string and nothing else: a forgotten `await` would hand over a Promise, which is truthy.
@@ -32,7 +32,7 @@ async function reserve(bucket, key, name, chars, cap) {
 }
 
 /*
- * POST { text, lang } -> { src, d, t, w }. Made once per text and voice, then read from the bucket.
+ * POST { text, lang, voice? } -> { src, d, t, w }. Made once per text and voice, then read from the bucket.
  *
  * The characters are reserved in usage/<month>.json before the provider is called, and never given back: a request that
  * failed may still have been billed. The write is conditional, so simultaneous requests do not erase each other. It is a
@@ -48,12 +48,15 @@ export async function makeAudio(req, { user, bucket, provider, voices = DEFAULT_
   const text = typeof input?.text === 'string' ? input.text.trim() : '';
   if (!text || text.length > MAX_CHARS) return answer({ error: 'texto vazio ou longo demais' }, 400);
   if (!Object.hasOwn(voices, input.lang)) return answer({ error: 'sem voz para esse idioma' }, 422);
-  const voice = voices[input.lang];
+  if (input.voice !== undefined && !CHOICES.includes(input.voice)) return answer({ error: 'voz desconhecida' }, 422);
+  const voice = input.voice ? `${voices[input.lang].split('-').slice(0, 2).join('-')}-Chirp3-HD-${input.voice}` : voices[input.lang];
 
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   const name = `live/${voice}/${[...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')}`;
   const made = await bucket.get(`${name}.json`);
   if (made) return answer(await made.json());
+  const other = await lock(bucket, name);
+  if (other) return other === 'busy' ? answer({ error: 'gravação em andamento' }, 503) : answer(other);
 
   try {
     const tier = tierOf(voice);
@@ -68,7 +71,38 @@ export async function makeAudio(req, { user, bucket, provider, voices = DEFAULT_
   } catch (e) {
     console.error(e.message);   // the provider's own message stays in the log
     return answer({ error: 'não foi possível gravar' }, 502);
+  } finally {
+    await bucket.delete(`${name}.lock`);
   }
+}
+
+/*
+ * Two tabs asking for the same paragraph at once must not pay for it twice. The first writes a lock; the others wait for
+ * its result. Answers null (the caller holds the lock and records), the finished entry, or 'busy'.
+ */
+async function lock(bucket, name, patience = 15_000) {
+  const until = Date.now() + patience;
+  while (Date.now() < until) {
+    const held = await bucket.get(`${name}.lock`);
+    // A Worker that died left its lock behind.
+    const stale = held && Date.now() - Number(await held.text()) > 60_000;
+    if (!held || stale) {
+      const got = await bucket.put(`${name}.lock`, String(Date.now()), {
+        onlyIf: stale ? { etagMatches: held.etag } : new Headers({ 'If-None-Match': '*' }),
+      });
+      if (got) {
+        // Finished between the caller's look and this lock?
+        const done = await bucket.get(`${name}.json`);
+        if (!done) return null;
+        await bucket.delete(`${name}.lock`);
+        return done.json();
+      }
+    }
+    await new Promise(r => setTimeout(r, 300));
+    const done = await bucket.get(`${name}.json`);
+    if (done) return done.json();
+  }
+  return 'busy';
 }
 
 // Range support is not optional: Safari on iOS refuses to play audio from a server without it.
@@ -76,6 +110,9 @@ const TYPES = { mp3: 'audio/mpeg', wav: 'audio/wav', json: 'application/json; ch
 
 export async function serveAudio(req, { user, bucket, prefix = '/audio/' }) {
   if (!loggedIn(user)) return new Response(null, { status: 403 });
+  // <audio> sends no Origin, but browsers say where the request comes from. 'none' is an address typed by the owner.
+  const site = req.headers.get('Sec-Fetch-Site'), origin = req.headers.get('Origin');
+  if ((site && site !== 'same-origin' && site !== 'none') || (origin && origin !== new URL(req.url).origin)) return new Response(null, { status: 403 });
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   let key;
   try { key = decodeURIComponent(new URL(req.url).pathname.slice(prefix.length)); } catch { return new Response(null, { status: 400 }); }

@@ -125,7 +125,8 @@ function fakeBucket() {
   let n = 0;
   return {
     m,
-    get: async k => (m.has(k) ? { etag: etags.get(k), json: (v => async () => JSON.parse(v))(m.get(k)) } : null),
+    get: async k => (m.has(k) ? { etag: etags.get(k), json: (v => async () => JSON.parse(v))(m.get(k)), text: (v => async () => String(v))(m.get(k)) } : null),
+    delete: async k => { m.delete(k); },
     put: async (k, v, o) => {
       const absent = o?.onlyIf instanceof Headers && o.onlyIf.get('If-None-Match') === '*';
       if (absent ? m.has(k) : o?.onlyIf && o.onlyIf.etagMatches !== etags.get(k)) return null;
@@ -324,6 +325,60 @@ test('on demand: simultaneous requests all count', async () => {
   await Promise.all(texts.map(text => makeAudio(post({ text, lang: 'pt' }), { user: OWNER, bucket, provider })));
   const key = [...bucket.m.keys()].find(k => k.startsWith('usage/'));
   assert.equal(JSON.parse(bucket.m.get(key))['chirp3-hd'], texts.join('').length);
+});
+
+test('on demand: the same paragraph asked for twice at once is paid for once', async () => {
+  const bucket = fakeBucket();
+  let calls = 0;
+  const provider = google('k', async () => { calls++; await new Promise(r => setTimeout(r, 50)); return Response.json({ audioContent: mp3.toString('base64') }); });
+  const ask = () => makeAudio(post({ text: PT, lang: 'pt' }), { user: OWNER, bucket, provider });
+  const answers = await Promise.all((await Promise.all([ask(), ask(), ask()])).map(r => r.json()));
+  assert.equal(calls, 1);
+  assert.deepEqual(answers[1], answers[0]);
+  assert.deepEqual(answers[2], answers[0]);
+  assert.equal(JSON.parse(bucket.m.get([...bucket.m.keys()].find(k => k.startsWith('usage/'))))['chirp3-hd'], PT.length);
+  assert.ok(![...bucket.m.keys()].some(k => k.endsWith('.lock')));
+});
+
+test('on demand: the reader chooses among known voices only', async () => {
+  const bucket = fakeBucket(), used = [];
+  const provider = google('k', async (u, o) => { used.push(JSON.parse(o.body).voice.name); return Response.json({ audioContent: mp3.toString('base64') }); });
+  const ask = voice => makeAudio(post({ text: PT, lang: 'pt', voice }), { user: OWNER, bucket, provider });
+  assert.equal((await ask('Charon')).status, 200);
+  assert.equal((await ask('Aoede')).status, 200);
+  for (const bad of ['Studio-A', '', null, 'kore']) assert.equal((await ask(bad)).status, 422);
+  assert.deepEqual(used, ['pt-BR-Chirp3-HD-Charon', 'pt-BR-Chirp3-HD-Aoede']);
+});
+
+test('recordings are not served to other sites, even with the owner logged in', async () => {
+  const bucket = { head: async () => ({ size: 1 }), get: async () => ({ body: 'x' }) };
+  const ask = headers => serveAudio(new Request('https://x.test/audio/a.mp3', { headers }), { user: OWNER, bucket }).then(r => r.status);
+  assert.deepEqual(await Promise.all([{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }, { Origin: 'https://outro.test' }].map(ask)), [403, 403, 403]);
+  assert.deepEqual(await Promise.all([{}, { 'Sec-Fetch-Site': 'same-origin' }, { 'Sec-Fetch-Site': 'none' }, { Origin: 'https://x.test' }].map(ask)), [200, 200, 200, 200]);
+});
+
+test('the menu lists the voices the server offers, and each has its own clips', async () => {
+  const dom = new JSDOM(page(`<p>${PT}</p>`).replace('data-page="posts/x"', 'data-live="/api/tts" data-voices="Kore (feminina), Charon (masculina)"'), { url: 'https://x.test/', runScripts: 'outside-only' });
+  const { window } = dom, asked = [];
+  window.speechSynthesis = { getVoices: () => [], cancel() {}, speak() {} };
+  window.SpeechSynthesisUtterance = class {};
+  window.Audio = class { play() { if (/\.mp3$/.test(this.src)) setTimeout(() => this.onplaying?.(), 1); return Promise.resolve(); } pause() {} };
+  window.Element.prototype.scrollIntoView = () => {};
+  window.fetch = async (u, o) => { asked.push(JSON.parse(o.body).voice); return { ok: true, json: async () => ({ src: 'a.mp3', d: 9, t: [[0, 0]] }) }; };
+  window.eval(readFileSync(new URL('../../_extensions/tts-reader/tts-reader.js', import.meta.url), 'utf8'));
+  await new Promise(r => setTimeout(r, 50));
+  const menu = window.document.getElementById('tts-voice');
+  assert.deepEqual([...menu.options].map(o => o.textContent), ['★ Google Kore (feminina)', '★ Google Charon (masculina)']);
+  const until = async n => { for (let i = 0; i < 100 && asked.length < n; i++) await new Promise(r => setTimeout(r, 20)); };
+  window.document.getElementById('tts-play').click();
+  await until(1);
+  await new Promise(r => setTimeout(r, 50));
+  menu.value = 'recorded:Charon';
+  menu.dispatchEvent(new window.Event('change'));   // while playing: goes on in the other voice
+  await until(2);
+  assert.deepEqual(asked, ['Kore', 'Charon']);
+  assert.equal(window.localStorage.getItem('tts-reader-recorded'), 'recorded:Charon');
+  window.close();
 });
 
 test('a page declared in a language the detector does not know is taken at its word', async () => {
