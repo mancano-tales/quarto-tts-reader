@@ -154,7 +154,12 @@
   var player = null;              // ONE <audio>, reused: iOS only lets an element
                                   // play unprompted after a tap has played it once
   var unlocked = false;           // that tap has happened
-  var preloader = null;
+  // A locked phone may cut the page's network, so the audio of the next minutes is
+  // already in memory. What is made and never heard costs quota: keep it modest.
+  var AHEAD_SECONDS = 120;
+  var AHEAD_BLOCKS = 20;
+  var buffering = null;           // identity token of the run that fills the buffer
+  var held = [];                  // clips whose audio is in memory, oldest first
   var activeClip = null;          // identity token, the counterpart of activeUtterance
   var clipTimer = null;
 
@@ -875,7 +880,68 @@
     return requested[key];
   }
 
-  function waitForClip(index, offset) {
+  // Brings a clip's audio into memory. Resolves in any case: without the copy, the
+  // clip plays from its address.
+  function hold(clip) {
+    if (clip.local || !window.URL || !URL.createObjectURL) return Promise.resolve();
+    return window.fetch(recorded.base + clip.src).then(function (r) {
+      if (!r.ok) throw new Error('no audio');
+      return r.blob();
+    }).then(function (blob) {
+      if (clip.local) return;             // two runs fetched it at once
+      clip.local = URL.createObjectURL(blob);
+      held.push(clip);
+      if (held.length <= 2 * AHEAD_BLOCKS) return;
+      var old = held.shift();
+      URL.revokeObjectURL(old.local);
+      old.local = null;
+    })['catch'](function () {});
+  }
+
+  // One at a time, in reading order. Runs again at every block, which keeps the
+  // distance constant; what is already there resolves at once.
+  function bufferAhead(from) {
+    var run = buffering = {};
+    var voice = recordedVoice();
+    var seconds = 0;
+    function step(index) {
+      if (buffering !== run || !isSpeaking || isPaused || !usingRecorded() || recordedVoice() !== voice) return;
+      if (index >= blocks.length || index > from + AHEAD_BLOCKS || seconds >= AHEAD_SECONDS) return;
+      if (!textOf(blocks[index]).trim()) { step(index + 1); return; }
+      var ready = clipFor(index);
+      (ready ? Promise.resolve(ready) : requestClip(index)).then(function (clip) {
+        // Quota used up or offline: asking for the following ones would fail too.
+        if (!clip) return;
+        seconds += clip.d;
+        hold(clip).then(function () { step(index + 1); });
+      });
+    }
+    step(from + 1);
+  }
+
+  // A phone with the screen off or another app in front. The browser voice stops
+  // there, and its stall recovery would then skip block after block in silence.
+  function outOfSight() {
+    return document.hidden && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  }
+
+  /*
+   * What to do when a recording fails. In sight, the browser voice reads the
+   * block. Out of sight, insist on the recording, then pause where it stopped.
+   */
+  function withoutClip(index, offset, attempt) {
+    if (!outOfSight()) { speakBlock(index, offset, 0, true); return; }
+    lastCharIndex = offset;
+    if (attempt >= 3) { togglePlay(); return; }
+    var token = activeClip = {};
+    watchdogTimer = setTimeout(function () {
+      if (activeClip !== token) return;
+      activeClip = null;
+      speakBlock(index, offset, attempt + 1);
+    }, 2000);
+  }
+
+  function waitForClip(index, offset, attempt) {
     var token = {};
     activeClip = token;
     activeUtterance = null;
@@ -888,7 +954,8 @@
       if (activeClip !== token) return;
       activeClip = null;
       stopTimers();
-      speakBlock(index, offset, 0, noClip);
+      if (noClip) withoutClip(index, offset, attempt);
+      else speakBlock(index, offset, attempt);
     }
     watchdogTimer = setTimeout(function () { go(true); }, 20000);
     requestClip(index).then(function (clip) { go(!clip); });
@@ -969,7 +1036,22 @@
     setKeyboardCursor(index, false);
   }
 
-  function playClip(index, el, text, offset, clip) {
+  // Lock screen, notification, headphones and watch.
+  function connectMediaKeys() {
+    var media = navigator.mediaSession;
+    if (!media || !window.MediaMetadata) return;
+    media.metadata = new window.MediaMetadata({ title: document.title, artist: window.location.hostname });
+    function on(action, run) {
+      try { media.setActionHandler(action, run); } catch (e) { /* unknown to this browser */ }
+    }
+    on('play', function () { if (!isSpeaking || isPaused) togglePlay(); });
+    on('pause', function () { if (isSpeaking && !isPaused) togglePlay(); });
+    on('stop', function () { stop(); });
+    on('previoustrack', function () { startFrom(Math.max(0, currentIndex - 1), 0, true); });
+    on('nexttrack', function () { startFrom(Math.min(blocks.length - 1, currentIndex + 1), 0, true); });
+  }
+
+  function playClip(index, el, text, offset, clip, attempt) {
     var token = {};
     activeClip = token;
     activeUtterance = null;
@@ -981,7 +1063,7 @@
       stopTimers();
       var at = lastCharIndex;
       silence();
-      speakBlock(index, at, 0, true);
+      withoutClip(index, at, attempt);
     }
 
     player.onloadedmetadata = function () {
@@ -994,13 +1076,8 @@
       utteranceStarted = true;
       unlocked = true;
       enterBlock(index, el);
-      // Fetch the next block now, so the pause between paragraphs is not a download.
-      var ready = clipFor(index + 1);
-      (ready ? Promise.resolve(ready) : requestClip(index + 1)).then(function (next) {
-        if (!next || !recorded) return;
-        if (!preloader) { preloader = new Audio(); preloader.preload = 'auto'; }
-        preloader.src = recorded.base + next.src;
-      });
+      connectMediaKeys();
+      bufferAhead(index);
     };
     player.onended = function () {
       if (!mine()) return;
@@ -1021,7 +1098,7 @@
     setPlayButton('playing');
     stopTimers();
 
-    player.src = recorded.base + clip.src;
+    player.src = clip.local || recorded.base + clip.src;
     // Loading a source resets playbackRate to defaultPlaybackRate.
     player.defaultPlaybackRate = player.playbackRate = currentRate();
     var started = player.play();
@@ -1072,8 +1149,8 @@
     sentenceEnd = -1;
 
     var clip = noClip ? null : clipFor(index);
-    if (clip) { playClip(index, el, full, offset, clip); return; }
-    if (!noClip && usingRecorded() && recorded.live) { waitForClip(index, offset); return; }
+    if (clip) { playClip(index, el, full, offset, clip, thisAttempt); return; }
+    if (!noClip && usingRecorded() && recorded.live) { waitForClip(index, offset, thisAttempt); return; }
 
     var u = new SpeechSynthesisUtterance(text);
     activeUtterance = u;
@@ -1188,7 +1265,7 @@
     stallInterval = myStall;   // so stopTimers() can still cancel it
   }
 
-  function startFrom(index, offset) {
+  function startFrom(index, offset, now) {
     var off = offset || 0;
     stop(false);
     unlockPlayer();        // after stop(), which would abort it
@@ -1200,6 +1277,8 @@
     currentIndex = index;
 
     if (startTimer) clearTimeout(startTimer);
+    // From the lock screen: a phone may suspend the page during a silent wait.
+    if (now) { speakBlock(currentIndex, off); return; }
     // Small debounce: rapid clicks on next/prev otherwise pile cancel+speak
     // pairs onto the Chromium queue, which is exactly what makes it drop them.
     startTimer = setTimeout(function () {
@@ -1265,6 +1344,9 @@
   // ------------------------------------------------------------------ the bar
 
   function setPlayButton(state) {
+    if (navigator.mediaSession) {
+      navigator.mediaSession.playbackState = state === 'idle' ? 'none' : state;
+    }
     var btn = document.getElementById('tts-play');
     if (!btn) return;
     var icon = btn.querySelector('.tts-icon');
@@ -1928,6 +2010,11 @@
     // `pagehide`, not `beforeunload`, which also fires for downloads and mailto:
     // links, where the page stays.
     window.addEventListener('pagehide', function () { if (isSpeaking && !isPaused) togglePlay(); });
+    // Back from the lock screen: show where the reading is by now.
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden || !isSpeaking || !blocks[currentIndex]) return;
+      blocks[currentIndex].scrollIntoView({ behavior: 'auto', block: 'center' });
+    });
     loadRecorded();
     // For tools/recorded-audio: it runs THIS file to find out what is spoken, so
     // the text sent to the provider and the text on the page cannot drift apart.

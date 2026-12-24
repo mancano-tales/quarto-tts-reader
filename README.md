@@ -138,6 +138,11 @@ key of your own, which never reaches the page. Setup, in Portuguese:
 | `tts-reader-live` | Address, on the same site and **behind a login**, that records missing paragraphs on demand |
 | `tts-reader-voices` | Voices that server offers in the menu, such as `"Kore (feminina), Charon (masculina)"` |
 
+On a phone, recorded audio is meant to go on with the screen locked, with pause and
+previous/next block on the lock screen: the next two minutes are kept in memory.
+The browser's own voices stop when the screen locks, and closing the page always
+stops the reading.
+
 Without them, nothing changes. **Natural voices exist only in Microsoft Edge**;
 Chrome lists Windows' and Google's own.
 

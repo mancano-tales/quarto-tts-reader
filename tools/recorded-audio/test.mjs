@@ -381,6 +381,86 @@ test('the menu lists the voices the server offers, and each has its own clips', 
   window.close();
 });
 
+// A page with N paragraphs on a phone, the server and the <audio> under the test's control.
+async function phone(n) {
+  const paragraphs = Array.from({ length: n }, (_, i) => `<p>Este é o parágrafo de número ${i} do texto que se ouve.</p>`).join('');
+  const { window } = new JSDOM(page(paragraphs).replace('data-page="posts/x"', 'data-live="/api/tts" data-voices="Kore (feminina)"'), { url: 'https://x.test/', runScripts: 'outside-only' });
+  const it = { window, made: 0, spoken: [], played: [], keys: {}, online: true, hidden: false, status: 200 };
+  Object.defineProperty(window.document, 'hidden', { get: () => it.hidden });
+  window.matchMedia = q => ({ matches: q === '(pointer: coarse)' });
+  window.MediaMetadata = class { constructor(m) { Object.assign(this, m); } };
+  Object.defineProperty(window.navigator, 'mediaSession', { value: it.media = { setActionHandler: (k, f) => { it.keys[k] = f; } } });
+  window.speechSynthesis = { getVoices: () => [], cancel() {}, speak(u) { if (u.text) it.spoken.push(u.text); } };
+  window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+  window.Element.prototype.scrollIntoView = () => {};
+  window.URL.createObjectURL = b => `blob:${b.of}`;
+  window.URL.revokeObjectURL = () => {};
+  window.Audio = class {
+    constructor() { it.audio = this; }
+    play() {
+      if (this.src.startsWith('data:')) return Promise.resolve();
+      if (!it.online && !this.src.startsWith('blob:')) return Promise.reject(new Error('offline'));
+      it.played.push(this.src);
+      setTimeout(() => this.onplaying?.(), 0);
+      return Promise.resolve();
+    }
+    pause() {}
+  };
+  window.fetch = async (u, o) => {
+    if (!it.online) throw new Error('offline');
+    if (o?.method !== 'POST') return { ok: true, blob: async () => ({ of: String(u).split('/').pop() }) };
+    it.made++;
+    return { ok: it.status === 200, json: async () => ({ src: `${JSON.parse(o.body).text.match(/\d+/)[0]}.mp3`, d: 10, t: [[0, 0]] }) };
+  };
+  window.eval(readFileSync(new URL('../../_extensions/tts-reader/tts-reader.js', import.meta.url), 'utf8'));
+  it.until = async (ok, ms = 3000) => { for (const t = Date.now(); !ok() && Date.now() - t < ms;) await new Promise(r => setTimeout(r, 10)); return ok(); };
+  it.label = () => window.document.querySelector('#tts-play .tts-label').textContent;
+  window.document.getElementById('tts-play').click();
+  assert.ok(await it.until(() => it.played.length === 1));
+  return it;
+}
+
+test('locked phone: goes on through the prepared blocks without network, and prepares no more than two minutes', async () => {
+  const it = await phone(30);
+  assert.ok(await it.until(() => it.made === 13));
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal(it.made, 13);            // the first one and 12 of 10 s
+  it.online = false; it.hidden = true;
+  for (let i = 2; i <= 10; i++) { it.audio.onended(); assert.equal(it.played.length, i); await new Promise(r => setTimeout(r, 5)); }
+  assert.ok(it.played.slice(1).every((s, i) => s === `blob:${i + 1}.mp3`), it.played.join());
+  assert.deepEqual(it.spoken, []);
+  it.window.close();
+});
+
+test('locked phone: controls on the lock screen', async () => {
+  const it = await phone(5);
+  assert.ok(await it.until(() => it.keys.stop));   // set when the sound starts
+  assert.equal(it.media.playbackState, 'playing');
+  it.keys.pause(); assert.equal(it.label(), 'Resume'); assert.equal(it.media.playbackState, 'paused');
+  it.keys.pause(); assert.equal(it.label(), 'Resume');
+  it.keys.play(); assert.equal(it.label(), 'Pause');
+  assert.ok(await it.until(() => it.played.length === 2));
+  it.keys.nexttrack(); assert.ok(await it.until(() => /1\.mp3$/.test(it.played.at(-1))));
+  it.keys.previoustrack(); assert.ok(await it.until(() => /0\.mp3$/.test(it.played.at(-1))));
+  it.keys.stop(); assert.equal(it.label(), 'Play'); assert.equal(it.media.playbackState, 'none');
+  it.window.close();
+});
+
+test('locked phone: a failure insists, then pauses where it stopped; in sight, the browser voice reads', async () => {
+  const it = await phone(3);
+  await it.until(() => it.made === 3);
+  it.online = false; it.hidden = true;
+  const real = it.window.setTimeout; it.window.setTimeout = (f, ms) => real(f, ms === 2000 ? 20 : ms);
+  it.audio.onerror();
+  assert.ok(await it.until(() => it.label() === 'Resume'));
+  assert.deepEqual(it.spoken, []);
+  it.window.document.getElementById('tts-play').click();
+  it.hidden = false;
+  assert.ok(await it.until(() => it.spoken.length === 1));
+  assert.match(it.spoken[0], /número 0/);
+  it.window.close();
+});
+
 test('a page declared in a language the detector does not know is taken at its word', async () => {
   const fr = '<p>Il est venu en ville avec son frère et son père, et en hiver il est resté en France avec un ami.</p>'.repeat(3);
   assert.equal((await extract(page(fr, 'fr'))).lang, 'fr');
