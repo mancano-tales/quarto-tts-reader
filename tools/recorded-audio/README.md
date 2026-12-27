@@ -160,7 +160,7 @@ The free tier accepts 20 requests a minute, so a long page takes a while; the to
 
 [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) is a free, open voice model. It works without a graphics card, only more slowly. Your visitors install nothing: they hear the files you recorded.
 
-1. Install [Docker](https://www.docker.com/) and start the [Kokoro server](https://github.com/remsky/Kokoro-FastAPI). The first time, it downloads several gigabytes:
+1. Install [Docker](https://www.docker.com/) and start the [Kokoro server](https://github.com/remsky/Kokoro-FastAPI). The first time, it downloads about 1.5 GB:
 
    ```bash
    docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest
