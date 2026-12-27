@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { extract } from './extract.mjs';
 import { generate } from './generate.mjs';
-import { azure, google, kokoro, mock, mp3Seconds, split } from './providers.mjs';
+import { azure, google, kokoro, local, mock, mp3Seconds, split } from './providers.mjs';
 import { makeAudio, serveAudio } from './worker-route.mjs';
 
 const PT = 'A política de educação não é uma escolha do governo, mas uma disputa que envolve os estados e os municípios para definir o papel da União.';
@@ -111,6 +111,14 @@ test('Kokoro: free on this computer, never silently paid elsewhere, clips kept a
     ['http://localhost:8880/v1/audio/speech', 'pf_dora', undefined], ['http://localhost:8880/v1/audio/speech', 'af_heart', undefined]]);
   const m = JSON.parse(readFileSync(join(s.out, 'posts/x.json'), 'utf8'));
   assert.ok(Object.values(m.clips).every(c => c.src.startsWith('kokoro/')));
+  await generate({ files, out: join(s.dir, 'local'), provider: local({ fetchImpl }), send: true, ...quiet });
+  assert.deepEqual(seen.splice(2).map(x => x.body.voice), ['faber', 'af_heart']);
+  const long = 'Uma frase de tamanho comum para ler. '.repeat(80).trim();
+  const pieces = local().split(long);
+  assert.ok(pieces.length > 4 && pieces.every(p => p.length <= 600));
+  assert.equal(pieces.join('').replace(/\s/g, ''), long.replace(/\s/g, ''));
+  const mine = JSON.parse(readFileSync(join(s.dir, 'local', 'posts/x.json'), 'utf8'));
+  assert.ok(mine.label === 'Voz local faber' && Object.values(mine.clips).every(c => c.src.startsWith('local/')));
   const paid = kokoro({ url: 'https://voz.test/v1/', model: 'a/b', apiKey: 'k', fetchImpl });
   const ask = limit => generate({ files, out: s.out, provider: paid, voices: { pt: 'x', en: undefined }, limit, send: true, ...quiet });
   await assert.rejects(ask(), /--max-chars/);

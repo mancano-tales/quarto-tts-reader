@@ -1,6 +1,6 @@
 # Add a premium voice to your site
 
-Out of the box, tts-reader speaks with whatever voice your reader's browser has. This guide replaces it with a better voice: Google's or Microsoft's, using your own key, or Kokoro, which runs free on your own computer. You record each paragraph once; visitors play the recording. Anything you have not recorded, or have edited since, still plays with the browser voice.
+Out of the box, tts-reader speaks with whatever voice your reader's browser has. This guide replaces it with a better voice: Google's or Microsoft's, using your own key, or a free voice that runs on your own computer. You record each paragraph once; visitors play the recording. Anything you have not recorded, or have edited since, still plays with the browser voice.
 
 **Which service?** Prices read on 2026-12-27. A million characters is roughly 18 hours of speech.
 
@@ -8,13 +8,13 @@ Out of the box, tts-reader speaks with whatever voice your reader's browser has.
 |---|---|---|---|
 | Google (default) | 1 million characters | [US$30 per million](https://cloud.google.com/text-to-speech/pricing) | An account with billing turned on |
 | [Azure](#use-azure-instead) | 500,000 characters | [US$15 per million](https://azure.microsoft.com/en-us/pricing/details/speech/) | An Azure account |
-| [Kokoro](#use-kokoro-on-your-own-computer) | No limit | Nothing | A computer that can run Docker |
+| [Your computer](#use-free-voices-on-your-own-computer) | No limit | Nothing | About 1 GB of disk and some patience |
 
 The steps below use Google. For the other two, read their section first: only the key and one option change.
 
 **Cost control.** The tool stops by itself at 45% of the free amount, which is 450,000 characters a month for Google's default voices. It cannot see other uses of the same account.
 
-**Privacy.** The text you record is sent to Google or Microsoft; with Kokoro it stays on your computer. Your key never reaches the page, and visitors can never spend your quota.
+**Privacy.** The text you record is sent to Google or Microsoft; with the voices on your computer it goes nowhere. Your key never reaches the page, and visitors can never spend your quota.
 
 **Languages.** Portuguese and English, detected paragraph by paragraph. Text in any other language stays with the browser voice.
 
@@ -28,7 +28,7 @@ The steps below use Google. For the other two, read their section first: only th
 - A Quarto website that already uses tts-reader 2.5.1 or later ([how to install](../../README.md)).
 - [Node.js](https://nodejs.org/) 24.15 or later.
 - [Git](https://git-scm.com/).
-- For step 3 onwards, an account with the service you chose (not needed for Kokoro).
+- For step 3 onwards, an account with the service you chose (not needed for the voices on your computer).
 
 `quarto add` installs only the player; the recording tool is a separate download. Open a terminal in the folder that **contains** your site's folder, not inside the site, and run this once:
 
@@ -156,25 +156,37 @@ node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html --o
 
 The free tier accepts 20 requests a minute, so a long page takes a while; the tool waits by itself. The default voices are `pt-BR-FranciscaNeural` and `en-US-AvaMultilingualNeural`. To change them, pass another name ending in `Neural` from [Microsoft's list](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts) with `--pt` or `--en`. Highlighting is by sentence.
 
-## Use Kokoro on your own computer
+## Use free voices on your own computer
 
-[Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) is a free, open voice model. It works without a graphics card, only more slowly. Your visitors install nothing: they hear the files you recorded.
+No key, no account and no graphics card. Your visitors install nothing: they hear the files you recorded.
 
-1. Install [Docker](https://www.docker.com/) and start the [Kokoro server](https://github.com/remsky/Kokoro-FastAPI). The first time, it downloads about 1.5 GB:
-
-   ```bash
-   docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest
-   ```
-
-2. Leave that window open. Skip step 3, and in steps 2 and 4 add `--service kokoro`, with no key:
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), which runs Python programs. Then open a second terminal inside your site's folder and start the voices:
 
    ```bash
-   node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html --out audio --service kokoro --send
+   uv run ../quarto-tts-reader/tools/recorded-audio/local-voices.py
    ```
 
-The default voices are `pf_dora` (Portuguese) and `af_heart` (English). There are only three Brazilian voices, `pf_dora`, `pm_alex` and `pm_santa`, and Kokoro's authors warn that languages other than English have less support, so listen to one page before recording a whole site. Highlighting is by sentence.
+   Leave that window open. Each voice is downloaded the first time you use it.
 
-**Another server.** `--service kokoro` also works with any server that offers `/audio/speech` in the OpenAI format: add `--url`, `--model`, and the voice with `--pt` or `--en`. If it asks for a key, load it as `SPEECH_API_KEY`. When the server is not on your computer, the tool does not know its price, so you must say how much you accept to send with `--max-chars`. OpenAI's own speech models are not a good choice: [they shut down on 6 January 2027](https://developers.openai.com/api/docs/deprecations).
+2. Skip step 3. In steps 2 and 4, add `--service local`, with no key, and choose a voice with `--pt` or `--en`:
+
+   ```bash
+   node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html --out audio --service local --pt faber --send
+   ```
+
+| Voices | Language | Speed | Licence |
+|---|---|---|---|
+| `faber` (default), `cadu` | Portuguese | fast | CC0, free for any use |
+| `helena` | Portuguese | fast | MIT |
+| `dii`, `miro` | Portuguese | fast | CC BY-NC-ND, **non-commercial only** |
+| `pf_dora`, `pm_alex`, `pm_santa` | Portuguese | slow | Apache 2.0 |
+| `af_heart` (default), `af_bella`, `am_michael`, `bf_emma` | English | slow | Apache 2.0 |
+
+The fast voices come from [Piper](https://github.com/OHF-Voice/piper1-gpl) and the slow ones from [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), which many people find more natural. On a busy 2020 laptop, 30 seconds of Portuguese took Piper 11 to 19 seconds and Kokoro one to two minutes. Listen to one page before recording a whole site. Highlighting is by sentence.
+
+The voices are kept in `quarto-tts-voices`, in your home folder. To use another place, set `TTS_VOICES` to its path before starting.
+
+**Another server.** `--service kokoro` works with the [Kokoro server for Docker](https://github.com/remsky/Kokoro-FastAPI) and with any other that offers `/audio/speech` in the OpenAI format: add `--url`, `--model`, and the voice with `--pt` or `--en`. If it asks for a key, load it as `SPEECH_API_KEY`. When the server is not on your computer, the tool does not know its price, so you must say how much you accept to send with `--max-chars`. OpenAI's own speech models are not a good choice: [they shut down on 6 January 2027](https://developers.openai.com/api/docs/deprecations).
 
 ## If something goes wrong
 
@@ -183,7 +195,7 @@ The default voices are `pf_dora` (Portuguese) and `af_heart` (English). There ar
 | `sem <meta name="tts-reader-audio">` | The page was rendered before step 1. Render it again. |
 | `falta GOOGLE_TTS_API_KEY` | The key is not loaded in this terminal window. Repeat step 4. The same goes for `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`. |
 | `Azure 401` | The key and the region do not match. |
-| `Kokoro não respondeu` | The Kokoro server is off. Start it again and leave its window open. |
+| `não respondeu` | The voices on your computer are off. Start them again and leave that window open. |
 | `passaria do teto mensal` | The recording would pass the monthly limit; nothing was sent. Record fewer pages, or raise the limit with `--max-chars`, knowing that the service may charge you. |
 | `falhou …: Google TTS 403` | Check that billing and the API are on, and that the key is restricted to the right API. |
 | The page plays the browser voice | Run `quarto render` after recording. If the reader changed the listening options in the ⚙ menu, the browser voice is expected. |
@@ -229,4 +241,4 @@ On a page not made with Quarto, load `tts-reader.js` and `tts-reader.css`, keep 
 
 ## For contributors
 
-The recorded text is the [listening version](../../README.md#the-listening-version) of the page, produced by the player itself: no citations, page numbers, URLs or BibTeX, and tables read as sentences. Run the tests with `npm --prefix tools/recorded-audio test`.
+The recorded text is the [listening version](../../README.md#the-listening-version) of the page, produced by the player itself: no citations, page numbers, URLs or BibTeX, and tables read as sentences. Run the tests with `npm --prefix tools/recorded-audio test` and `python -m unittest discover -s tools/recorded-audio`.

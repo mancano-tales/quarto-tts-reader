@@ -24,3 +24,4 @@ desktop.ini
 
 # tools/recorded-audio
 /tools/recorded-audio/node_modules/
+__pycache__/
