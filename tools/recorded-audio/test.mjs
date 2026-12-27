@@ -512,6 +512,12 @@ test('locked phone: controls on the lock screen', async () => {
   it.keys.nexttrack(); assert.ok(await it.until(() => /1\.mp3$/.test(it.played.at(-1))));
   it.keys.previoustrack(); assert.ok(await it.until(() => /0\.mp3$/.test(it.played.at(-1))));
   it.keys.stop(); assert.equal(it.label(), 'Ouvir'); assert.equal(it.media.playbackState, 'none');
+  it.window.document.getElementById('tts-close').click();
+  const before = it.played.length;
+  it.keys.play(); it.keys.nexttrack(); it.keys.previoustrack();
+  await new Promise(r => setTimeout(r, 200));
+  assert.equal(it.played.length, before);
+  assert.equal(it.label(), 'Ouvir');
   it.window.close();
 });
 

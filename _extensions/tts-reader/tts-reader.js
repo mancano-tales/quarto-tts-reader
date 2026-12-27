@@ -1373,6 +1373,7 @@
   }
 
   function startFrom(index, offset, now) {
+    if (dismissed) return;   // closed is closed: a button on the headphones still gets here
     var off = offset || 0;
     stop(false);
     unlockPlayer();        // after stop(), which would abort it
@@ -1396,6 +1397,7 @@
   }
 
   function togglePlay() {
+    if (dismissed) return;
     // A start scheduled by the debounce counts as playing: otherwise a click
     // inside that window sees isSpeaking === false, falls through to the else
     // branch, and silently discards the word the reader had clicked.
