@@ -148,7 +148,7 @@ export function kokoro({ url = 'http://localhost:8880/v1', model = 'kokoro', api
     voices: safe === 'kokoro' ? { pt: 'pf_dora', en: 'af_heart' } : {},
     tierOf(voice) {
       if (!/^\w[\w-]*$/.test(voice)) throw new Error(`nome de voz inválido: ${voice}`);
-      return { name: local ? `${safe}-local` : safe, free: local ? Infinity : 0 };
+      return { name: local ? 'local' : safe, free: local ? Infinity : 0 };
     },
     split: text => cut(text, s => s.length <= 3000),
     billable: text => text.length,
@@ -161,6 +161,11 @@ export function kokoro({ url = 'http://localhost:8880/v1', model = 'kokoro', api
       return clip(r, label);
     },
   };
+}
+
+// The voices of local-voices.py: Piper and Kokoro behind one address, chosen by name.
+export function local(options = {}) {
+  return { ...kokoro({ ...options, model: 'local' }), label: 'Voz local', voices: { pt: 'faber', en: 'af_heart' } };
 }
 
 async function clip(r, name) {

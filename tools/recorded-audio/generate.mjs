@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { extract } from './extract.mjs';
-import { DEFAULT_VOICES, azure, billable, ceiling, google, kokoro, mock, record, tierOf } from './providers.mjs';
+import { DEFAULT_VOICES, azure, billable, ceiling, google, kokoro, local, mock, record, tierOf } from './providers.mjs';
 
 // Written aside and renamed, so an interruption never leaves half a file.
 function save(file, content) {
@@ -105,7 +105,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         send: { type: 'boolean' }, mock: { type: 'boolean' },
       },
     });
-    if (!files.length || !o.out) throw new Error('uso: generate.mjs <página.html>... --out <pasta> [--service google|azure|kokoro] [--url URL] [--model NOME] [--pt VOZ] [--en VOZ] [--max-chars N] [--mock] [--send]');
+    if (!files.length || !o.out) throw new Error('uso: generate.mjs <página.html>... --out <pasta> [--service google|azure|local|kokoro] [--url URL] [--model NOME] [--pt VOZ] [--en VOZ] [--max-chars N] [--mock] [--send]');
     const limit = o['max-chars'] === undefined ? undefined : Number(o['max-chars']);
     if (limit !== undefined && !(limit >= 0)) throw new Error('--max-chars precisa ser um número');
     const real = o.send && !o.mock;
@@ -113,10 +113,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const services = {
       google: () => google(need('GOOGLE_TTS_API_KEY')),
       azure: () => azure(need('AZURE_SPEECH_KEY'), need('AZURE_SPEECH_REGION') || 'eastus', { patience: 6 }),
+      local: () => local({ url: o.url }),
       kokoro: () => kokoro({ url: o.url, model: o.model, apiKey: process.env.SPEECH_API_KEY }),
     };
-    if (!Object.hasOwn(services, o.service)) throw new Error(`serviço desconhecido: ${o.service} (use google, azure ou kokoro)`);
-    if (o.service !== 'kokoro' && (o.url || o.model)) throw new Error('--url e --model só valem com --service kokoro');
+    if (!Object.hasOwn(services, o.service)) throw new Error(`serviço desconhecido: ${o.service} (use google, azure, local ou kokoro)`);
+    if (o.model && o.service !== 'kokoro') throw new Error('--model só vale com --service kokoro');
+    if (o.url && !['local', 'kokoro'].includes(o.service)) throw new Error('--url só vale com --service local ou kokoro');
     const provider = services[o.service]();
     const defaults = provider.voices ?? DEFAULT_VOICES;
     const voices = { pt: o.pt || defaults.pt, en: o.en || defaults.en };
