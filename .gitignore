@@ -25,3 +25,5 @@ desktop.ini
 # tools/recorded-audio
 /tools/recorded-audio/node_modules/
 __pycache__/
+/tests/node_modules/
+/tests/test-results/

@@ -29,7 +29,18 @@
   'use strict';
 
   var synth = window.speechSynthesis;
-  if (!synth) return;
+  var Utterance = window.SpeechSynthesisUtterance;
+  if (!synth) {
+    // Some Android browsers have no voice at all. Recordings need none, so a page
+    // that has them keeps its player; a block without one says that it cannot be read.
+    if (!document.querySelector('meta[name="tts-reader-audio"]')) return;
+    Utterance = function (text) { this.text = text; };
+    synth = {
+      getVoices: function () { return []; },
+      cancel: function () {},
+      speak: function (u) { setTimeout(function () { if (u.onerror) u.onerror({ error: 'synthesis-unavailable' }); }, 0); }
+    };
+  }
 
   /*
    * Every element that can hold readable text of its own.
@@ -40,9 +51,13 @@
    * in <td>, with no <p> to catch it, so entire tables were never spoken).
    * Adding a heading level or a container here without checking its siblings is
    * how both got lost: h2–h5 were listed and h1 forgotten, li and figcaption
-   * listed and td/th forgotten.
+   * listed and td/th forgotten. `caption` was the next one, until v2.6.0: Pandoc
+   * uses it for the title of a table that has no cross-reference.
    */
-  var BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, blockquote, li, figcaption, td, th, dt, dd';
+  var BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, blockquote, li, figcaption, caption, td, th, dt, dd';
+  // A block of only dashes or asterisks has nothing to be said, and waiting for a
+  // voice to say it would look like a failure.
+  var SAYABLE = /[0-9A-Za-z\u00C0-\u1FFF\u2C00-\uD7FF\uF900-\uFFDC]/;
   var SENTENCE_RE = /[^.!?;:—]+[.!?;:—]*/g;
 
   /*
@@ -65,14 +80,51 @@
     captions: true,     // figure captions
     footnotes: true     // the notes section at the end of the document
   };
-  var OPT_LABELS = {
-    listening: 'Adaptar para ouvir',
-    citations: 'Citações',
-    parens: 'Parênteses',
-    tables: 'Tabelas',
-    captions: 'Legendas',
-    footnotes: 'Notas de rodapé'
+
+  /*
+   * Every word of the interface, in English and Portuguese. The bar speaks the
+   * language of the text (see documentLang), not of the browser: someone reading
+   * a Portuguese chapter gets Portuguese buttons. Any other language gets English.
+   * To add one, copy the `en` block and translate it.
+   */
+  var UI = {
+    en: {
+      bar: 'Read aloud controls', play: 'Play', pause: 'Pause', resume: 'Resume', stop: 'Stop',
+      prev: 'Previous block', next: 'Next block', rate: 'Speed', lang: 'Lang', voice: 'Voice',
+      close: 'Close the reader', reopen: 'Read this page aloud',
+      allLangs: 'All', recording: 'Recorded: ', onDemand: 'made as you listen',
+      reading: 'Reading', paused: 'Paused', resuming: 'Resuming', stopped: 'Stopped', rateNow: 'Speed ',
+      menu: 'Reading options', whatToRead: 'Read aloud:',
+      listening: 'Adapt for listening', citations: 'Citations', parens: 'Parentheses',
+      tables: 'Tables', captions: 'Captions', footnotes: 'Footnotes',
+      citationsNote: 'Narrative citations ("Author (2020) shows…") are always read: the sentence needs its subject.',
+      interaction: 'Interaction:', click: 'Start reading at the word I click',
+      clickNote: 'Turn off to select and copy text without a double-click starting the reader.',
+      online: 'online', onlyLocal: 'Only voices on this device',
+      onlyLocalNote: 'Voices marked "online" send the text to the company that makes them.',
+      failed: 'The voice did not answer. Press Play to try again, or choose another voice.',
+      noVoice: 'This browser has no voice to read this passage.'
+    },
+    pt: {
+      bar: 'Controles da leitura em voz alta', play: 'Ouvir', pause: 'Pausar', resume: 'Continuar', stop: 'Parar',
+      prev: 'Bloco anterior', next: 'Próximo bloco', rate: 'Ritmo', lang: 'Idioma', voice: 'Voz',
+      close: 'Fechar o leitor', reopen: 'Ouvir esta página',
+      allLangs: 'Todos', recording: 'Gravada: ', onDemand: 'gerada ao ouvir',
+      reading: 'Lendo', paused: 'Leitura pausada', resuming: 'Retomando a leitura', stopped: 'Leitura parada', rateNow: 'Ritmo ',
+      menu: 'Opções de leitura', whatToRead: 'Ler em voz alta:',
+      listening: 'Adaptar para ouvir', citations: 'Citações', parens: 'Parênteses',
+      tables: 'Tabelas', captions: 'Legendas', footnotes: 'Notas de rodapé',
+      citationsNote: 'Citações narrativas ("Autor (2020) mostra…") são sempre lidas: sem elas a frase perde o sujeito.',
+      interaction: 'Interação:', click: 'Iniciar a leitura ao clicar numa palavra',
+      clickNote: 'Desligue para selecionar e copiar texto sem que o primeiro clique de um duplo-clique comece a leitura.',
+      online: 'on-line', onlyLocal: 'Só vozes deste aparelho',
+      onlyLocalNote: 'As vozes marcadas como "on-line" enviam o texto à empresa que as faz.',
+      failed: 'A voz não respondeu. Aperte Continuar para tentar de novo ou escolha outra voz.',
+      noVoice: 'Este navegador não tem voz para ler este trecho.'
+    }
   };
+  function uiLang() { return documentLang() === 'pt' ? 'pt' : 'en'; }
+  function ui(key) { return UI[uiLang()][key]; }
   var STORAGE_KEY = 'tts-reader-opts';
 
   /*
@@ -91,6 +143,9 @@
   var RATE_KEY = 'tts-reader-rate';
   var LANG_KEY = 'tts-reader-lang';
   var CLICK_KEY = 'tts-reader-click-to-read';
+  var DISMISSED_KEY = 'tts-reader-dismissed';
+  var LOCAL_KEY = 'tts-reader-only-local';
+  var PLACES_KEY = 'tts-reader-places';
 
   function readStored(key) {
     try { return window.localStorage.getItem(key); } catch (e) { return null; }
@@ -103,6 +158,8 @@
   // Click-to-read is ON unless the reader turned it off: only the exact string
   // 'false' counts, so a cleared or unreadable store falls back to the default.
   var clickToRead = readStored(CLICK_KEY) !== 'false';
+  var dismissed = readStored(DISMISSED_KEY) === 'true';
+  var onlyLocal = readStored(LOCAL_KEY) === 'true';
 
   var opts = loadOpts();
 
@@ -127,6 +184,7 @@
 
   var blocks = [];
   var blockText = new WeakMap();   // element -> canonical string handed to speak()
+  var blockWords = new WeakMap();  // element -> its own words: { span, start, end } in that string
   var voices = [];
 
   var activeUtterance = null;
@@ -313,7 +371,7 @@
         try {
           document.querySelector(meta.content);
           skipSelector += ', ' + meta.content;
-        } catch (e) { console.warn('tts-reader-skip: seletor inválido: ' + meta.content); }
+        } catch (e) { console.warn('tts-reader-skip: invalid selector: ' + meta.content); }
       }
       // A BibTeX entry is for copying. Its callout is technical data, and so is
       // the heading or caption line that does nothing but introduce it.
@@ -324,7 +382,9 @@
         var outer = box || entries[i].closest('.code-copy-outer-scaffold') ||
           entries[i].closest('div.sourceCode') || entries[i];
         var before = outer.previousElementSibling;
-        if (before && /bibtex/i.test(before.textContent) && before.textContent.length < 80) {
+        // A line that introduces it, not a sentence that mentions it.
+        if (before && /bibtex/i.test(before.textContent) && before.textContent.length < 80 &&
+            !/[.!?]\s*$/.test(before.textContent)) {
           before.classList.add('tts-technical');
         }
       }
@@ -348,10 +408,16 @@
   var LOCATOR_RE = /^(?:(?:pp?|págs?|caps?|chs?|vol|n)\.\s?|§+\s?|seç(?:ão|ões)\s)[\dxvi.,;:§–‑\s-]*\d[\dxvi.,;:§p–‑\s-]*$/i;
   var URL_RE = /(?:https?:\/\/|www\.|doi:\s?10\.)\S*[^\s.,;:)\]]/gi;
 
+  var LOCATOR_WORDS = /(?:págs?|caps?|chaps?|chapter|seç(?:ão|ões)|sections?|secs?|vols?|figs?|tabs?|notas?|notes?|and)(?![a-z\u00E0-\u00FF])/g;
+
   function isReference(aside) {
     var text = aside.slice(1, -1).replace(/\s+/g, ' ').trim();
     if (LOCATOR_RE.test(text)) return true;
-    if (aside.charAt(0) === '[') return text.length < 40 && /§|\bpp?\.\s?\d/.test(text);
+    // "[Cap.2 §3–§5]", "[Breen, p. 23]"; but "[o §3 foi revogado]" says something.
+    if (aside.charAt(0) === '[') {
+      return text.length < 40 && /§|\bpp?\.\s?\d/.test(text) &&
+        !/(?:^|[^A-Za-z\u00C0-\u00FF])[a-z\u00E0-\u00FF]{3,}/.test(text.replace(LOCATOR_WORDS, ''));
+    }
     return !opts.citations && text.length < 1000 && text.split(/\s*;\s*/).every(function (part) {
       return CITATION_RE.test(part);
     });
@@ -373,7 +439,8 @@
     URL_RE.lastIndex = 0;
     while ((m = URL_RE.exec(raw))) out.push([m.index, m.index + m[0].length]);
     out.sort(function (a, b) { return a[0] - b[0]; });
-    out = out.filter(function (r, i) { return !i || r[0] >= out[i - 1][1]; });
+    var end = 0;
+    out = out.filter(function (r) { return r[0] >= end && (end = r[1]); });
     // The space before goes too, or the full stop after it would stand alone.
     out.forEach(function (r) { while (r[0] > 0 && /\s/.test(raw.charAt(r[0] - 1))) r[0]--; });
     return out;
@@ -493,21 +560,33 @@
     }
   }
 
+  // The block itself, never the one around whatever has focus: Enter on a link or
+  // on the header of a callout belongs to the link or the header.
   function focusedBlockIndex() {
-    var el = document.activeElement;
-    if (!el || !el.closest) return -1;
-    var block = el.closest('.tts-readable');
-    return block ? blocks.indexOf(block) : -1;
+    return blocks.indexOf(document.activeElement);
+  }
+
+  /*
+   * Hidden from the page, hidden from the ear: an answer behind a button must not
+   * be read out, nor sent to be recorded. Asked at the moment of reading, because
+   * the reader may have revealed it since the page loaded. What Quarto folds
+   * (callouts, tabs) is another matter: it is read, and opened as the reading
+   * gets there (see unfold).
+   */
+  function isHidden(el) {
+    if (el.closest('[hidden], [inert], .d-none')) return true;
+    if (!el.checkVisibility || el.checkVisibility()) return false;
+    return !el.closest('.callout-collapse, .tab-pane, details');
   }
 
   function collectBlocks() {
     var root = document.querySelector('main') || document.body;
     var all = Array.prototype.slice.call(root.querySelectorAll(BLOCK_SELECTOR + ', tr, div[data-tts]'));
     blocks = all.filter(function (el) {
-      if (el.closest('#tts-reader-bar')) return false;
-      if (!opts.tables && el.tagName === 'TR') return false;
-      if (!opts.tables && (el.tagName === 'TD' || el.tagName === 'TH')) return false;
-      if (!opts.captions && el.tagName === 'FIGCAPTION') return false;
+      // A table of contents in the body of the page is for clicking.
+      if (el.closest('#tts-reader-bar, nav, body > footer')) return false;
+      if (!opts.tables && el.closest('table')) return false;
+      if (!opts.captions && el.closest('figcaption, caption')) return false;
       if (!opts.footnotes && el.closest('.footnotes')) return false;
       if (opts.listening) {
         if (el.closest(listeningSkip())) return false;
@@ -528,7 +607,7 @@
     if (keyboardBlockIndex >= blocks.length) keyboardBlockIndex = 0;
     blocks.forEach(function (el, idx) {
       el.classList.add('tts-readable');
-      el.setAttribute('tabindex', idx === keyboardBlockIndex ? '0' : '-1');
+      el.setAttribute('tabindex', idx === keyboardBlockIndex && !dismissed ? '0' : '-1');
     });
   }
 
@@ -551,6 +630,7 @@
       el.normalize();
       delete el.dataset.ttsPrepared;
       blockText['delete'](el);
+      blockWords['delete'](el);
     });
     // Another setting may make another set of blocks.
     blocks.forEach(function (el) {
@@ -563,6 +643,7 @@
     stop();
     unprepareAll();
     collectBlocks();
+    recallPlace();
     saveOpts();
   }
 
@@ -586,6 +667,8 @@
    * fragment the sentence highlighting at meaningless points.
    */
   function wrapWords(el) {
+    var made = [];
+    blockWords.set(el, made);
     if (ownText(el)) return ownText(el);
 
     var canonical = '';
@@ -617,7 +700,7 @@
         if (own && own !== el && el.contains(own) && ownText(own)) {
           // Other words for a stretch of the sentence: said once, all of it lit.
           if (own !== lastOwn) { ownStart = offset; say(ownText(own)); lastOwn = own; }
-          frag.appendChild(wordSpan(value, ownStart));
+          frag.appendChild(wordSpan(value, ownStart, offset - ownStart));
         } else {
           var from = 0;
           ranges.forEach(function (r) {
@@ -636,11 +719,12 @@
 
     var lastOwn = null, ownStart = 0;
 
-    function wordSpan(text, start) {
+    function wordSpan(text, start, length) {
       var span = document.createElement('span');
       span.className = 'tts-word';
       span.textContent = text;
       span.dataset.offset = String(start);
+      made.push({ span: span, start: start, end: start + length });
       return span;
     }
 
@@ -672,7 +756,7 @@
           return;
         }
 
-        frag.appendChild(wordSpan(part, offset));
+        frag.appendChild(wordSpan(part, offset, part.length));
         say(part);
       });
     }
@@ -721,6 +805,7 @@
   }
 
   function textOf(el) {
+    if (isHidden(el)) return '';
     ensurePrepared(el);
     var t = blockText.get(el);
     return t === undefined ? (el.textContent || '') : t;
@@ -744,26 +829,32 @@
   function highlight(el, charIndex, sentenceOnly) {
     clearWordHighlight();
 
-    var spans = el.querySelectorAll('.tts-word');
-    if (!spans.length) {
+    // The block's own words: those of a list inside this item count from zero again.
+    var words = blockWords.get(el) || [];
+    if (!words.length) {
       // Heard in other words (see ownText): there is no word to light, so all of it is.
       if (ownText(el)) el.classList.add('tts-block-active');
       return;
     }
 
-    // Exact lookup against each span's recorded offset. If the index lands on
+    var text = blockText.get(el);
+    // Brackets are said and stand outside the spans; the word is the one after.
+    while (text.charAt(charIndex) === '(') charIndex++;
+
+    // Exact lookup against each word's recorded place. If the index lands on
     // whitespace between words, fall back to the last word that started at or
     // before it, so the highlight never blanks out mid-sentence.
     var current = null;
-    for (var i = 0; i < spans.length; i++) {
-      var start = parseInt(spans[i].dataset.offset, 10);
-      if (!isFinite(start)) continue;
-      if (start > charIndex) break;
-      current = spans[i];
-      if (charIndex < start + spans[i].textContent.length) break;
+    for (var i = 0; i < words.length; i++) {
+      if (words[i].start > charIndex) break;
+      current = words[i];
+      if (charIndex < current.end) break;
     }
     if (!current) return;
-    if (!sentenceOnly) current.classList.add('tts-word-active');
+    // Several pieces when other words are heard for "7 <em>p.p.</em>": all of them.
+    if (!sentenceOnly) {
+      words.forEach(function (w) { if (w.start === current.start) w.span.classList.add('tts-word-active'); });
+    }
 
     // Recompute the sentence only when leaving the cached range — otherwise the
     // shading is rebuilt on every word and visibly flickers.
@@ -772,7 +863,6 @@
     var sEls = document.querySelectorAll('.tts-sentence-active');
     for (var k = 0; k < sEls.length; k++) sEls[k].classList.remove('tts-sentence-active');
 
-    var text = textOf(el);
     var sentences = text.match(SENTENCE_RE) || [text];
     var pos = 0;
     sentenceStart = -1;
@@ -785,12 +875,9 @@
     }
     if (sentenceStart === -1) return;
 
-    for (var p = 0; p < spans.length; p++) {
-      var st = parseInt(spans[p].dataset.offset, 10);
-      if (!isFinite(st)) continue;
-      if (st >= sentenceEnd) break;
-      if (st >= sentenceStart) spans[p].classList.add('tts-sentence-active');
-    }
+    words.forEach(function (w) {
+      if (w.start >= sentenceStart && w.start < sentenceEnd) w.span.classList.add('tts-sentence-active');
+    });
   }
 
   // ------------------------------------------------------------ recorded audio
@@ -823,7 +910,7 @@
     var live = meta.getAttribute('data-live');
     live = live ? new URL(live, document.baseURI) : null;
     if (live && live.origin === window.location.origin) {
-      recorded = { base: base, label: 'gerada ao ouvir', clips: {}, live: live.href,
+      recorded = { base: base, label: ui('onDemand'), clips: {}, live: live.href,
         voices: (meta.getAttribute('data-voices') || '').split(',').map(function (v) { return v.trim(); }).filter(Boolean) };
       populateVoices();
     }
@@ -892,7 +979,8 @@
       clip.local = URL.createObjectURL(blob);
       held.push(clip);
       if (held.length <= 2 * AHEAD_BLOCKS) return;
-      var old = held.shift();
+      // Never the one being played, which is the oldest after a jump backwards.
+      var old = held.splice(player && held[0].local === player.src ? 1 : 0, 1)[0];
       URL.revokeObjectURL(old.local);
       old.local = null;
     })['catch'](function () {});
@@ -932,13 +1020,38 @@
   function withoutClip(index, offset, attempt) {
     if (!outOfSight()) { speakBlock(index, offset, 0, true); return; }
     lastCharIndex = offset;
-    if (attempt >= 3) { togglePlay(); return; }
+    if (attempt >= 3) { pauseAt(index, offset); return; }
     var token = activeClip = {};
     watchdogTimer = setTimeout(function () {
       if (activeClip !== token) return;
       activeClip = null;
       speakBlock(index, offset, attempt + 1);
     }, 2000);
+  }
+
+  function pauseAt(index, offset, message) {
+    currentIndex = index;
+    lastCharIndex = offset;
+    isSpeaking = true;
+    isPaused = false;
+    togglePlay();
+    if (message) notify(message);
+  }
+
+  /*
+   * The browser voice refused a block or never began it. Going on to the next one
+   * would drop text the listener believes to have heard, and with a voice that is
+   * down the whole document would go by in silence. Try again, then stop and say so.
+   */
+  function voiceFailed(index, offset, attempt, noClip) {
+    if (attempt < 1) { synth.cancel(); speakBlock(index, offset, attempt + 1, noClip); return; }
+    pauseAt(index, offset, ui(voices.length ? 'failed' : 'noVoice'));
+  }
+
+  function advance(index) {
+    currentIndex = index + 1;
+    if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
+    else finish();
   }
 
   function waitForClip(index, offset, attempt) {
@@ -971,7 +1084,7 @@
     if (!player) player = new Audio();
     // The browser voice has a permission of its own, and it is what reads any
     // block whose recording is missing, possibly minutes after the tap.
-    synth.speak(new SpeechSynthesisUtterance(''));
+    synth.speak(new Utterance(''));
     player.onloadedmetadata = player.onplaying = player.onended = player.onerror = player.onpause = null;
     player.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==';
     var p = player.play();
@@ -1010,6 +1123,10 @@
   function unfold(el) {
     for (var p = el.parentElement; p; p = p.parentElement) {
       if (p.tagName === 'DETAILS') p.open = true;
+      if (p.classList.contains('tab-pane') && !p.classList.contains('active')) {
+        var tab = document.querySelector('[data-bs-target="#' + p.id + '"], [role="tab"][href="#' + p.id + '"]');
+        if (tab) tab.click();        // Quarto also turns the other tabsets of the group
+      }
       if (!p.classList.contains('callout-collapse') || p.classList.contains('show')) continue;
       p.classList.add('show');
       var header = p.previousElementSibling;
@@ -1028,6 +1145,7 @@
     // discomfort. Jump instead of animating when the reader asked for that.
     el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
     updateStatus();
+    rememberPlace(index);
     // Drag the keyboard cursor along with the voice, but WITHOUT moving focus:
     // stealing focus every few seconds would yank the page around and make a
     // screen reader read the paragraph over the speech already reading it.
@@ -1046,7 +1164,7 @@
     }
     on('play', function () { if (!isSpeaking || isPaused) togglePlay(); });
     on('pause', function () { if (isSpeaking && !isPaused) togglePlay(); });
-    on('stop', function () { stop(); });
+    on('stop', finish);
     on('previoustrack', function () { startFrom(Math.max(0, currentIndex - 1), 0, true); });
     on('nexttrack', function () { startFrom(Math.min(blocks.length - 1, currentIndex + 1), 0, true); });
   }
@@ -1083,9 +1201,7 @@
       if (!mine()) return;
       stopTimers();
       activeClip = null;        // the next block may belong to the browser voice
-      currentIndex = index + 1;
-      if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
-      else stop();
+      advance(index);
     };
     player.onerror = fallBack;
     // Paused from outside the page: headphones, lock screen, a phone call.
@@ -1125,17 +1241,12 @@
     offset = offset || 0;
     var thisAttempt = attempt || 0;
 
-    if (index >= blocks.length) { stop(); return; }
-
     var el = blocks[index];
     var full = textOf(el);
     var text = offset > 0 ? full.slice(offset) : full;
 
-    if (!text || !text.trim()) {
-      currentIndex = index + 1;
-      speakBlock(currentIndex, 0);
-      return;
-    }
+    if (!SAYABLE.test(text)) { advance(index); return; }
+    notify('');
 
     baseOffset = offset;
     lastCharIndex = offset;
@@ -1151,8 +1262,13 @@
     var clip = noClip ? null : clipFor(index);
     if (clip) { playClip(index, el, full, offset, clip, thisAttempt); return; }
     if (!noClip && usingRecorded() && recorded.live) { waitForClip(index, offset, thisAttempt); return; }
+    // Locked phone and no recording of this block: the browser voice would be mute.
+    if (!noClip && usingRecorded() && outOfSight()) { pauseAt(index, offset); return; }
 
-    var u = new SpeechSynthesisUtterance(text);
+    // Without a voice of its own the browser would use the system's, which may be online.
+    if (onlyLocal && !voices.length) { pauseAt(index, offset, ui('noVoice')); return; }
+
+    var u = new Utterance(text);
     activeUtterance = u;
 
     var voice = selectedVoice();
@@ -1193,9 +1309,7 @@
       if (activeUtterance !== u) return;
       stopTimers();
       if (!isSpeaking || isPaused || currentIndex !== index) return;
-      currentIndex = index + 1;
-      if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
-      else stop();
+      advance(index);
     };
 
     u.onerror = function (ev) {
@@ -1204,10 +1318,10 @@
       // The browser wants a tap first. Pause and wait for it: moving on would
       // drop this block, and then every one after it, in silence.
       if (ev && ev.error === 'not-allowed' && isSpeaking && !isPaused) { togglePlay(); return; }
-      if (!isSpeaking || currentIndex !== index) return;
-      currentIndex = index + 1;
-      if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
-      else stop();
+      if (!isSpeaking || isPaused || currentIndex !== index) return;
+      clearHandlers(u);
+      // From the last word that was heard, if any was.
+      voiceFailed(index, lastCharIndex, lastCharIndex > offset ? 0 : thisAttempt, noClip);
     };
 
     isSpeaking = true;
@@ -1228,15 +1342,8 @@
       clearHandlers(u);
       // The retry count travels as an ARGUMENT. A module-level flag would be
       // reset by the very speakBlock call it is meant to limit, turning
-      // "retry once, then skip" into an endless retry loop.
-      if (thisAttempt < 1) {
-        synth.cancel();
-        speakBlock(index, offset, thisAttempt + 1, noClip);
-      } else {
-        currentIndex = index + 1;
-        if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
-        else stop();
-      }
+      // "retry once, then stop" into an endless retry loop.
+      voiceFailed(index, offset, thisAttempt, noClip);
     }, startDelay);
 
     // The id is captured in a local, not read back from the module variable: a
@@ -1257,9 +1364,7 @@
       if (lastCharIndex > baseOffset) {
         speakBlock(index, lastCharIndex, 0, noClip);
       } else {
-        currentIndex = index + 1;
-        if (currentIndex < blocks.length) speakBlock(currentIndex, 0);
-        else stop();
+        advance(index);
       }
     }, 3000);
     stallInterval = myStall;   // so stopTimers() can still cancel it
@@ -1275,6 +1380,7 @@
     if (index < 0) index = 0;
     if (index >= blocks.length) { currentIndex = 0; setPlayButton('idle'); return; }
     currentIndex = index;
+    setPlayButton('playing');      // at once: the voice may take seconds to begin
 
     if (startTimer) clearTimeout(startTimer);
     // From the lock screen: a phone may suspend the page during a silent wait.
@@ -1300,20 +1406,21 @@
       clearHandlers(activeUtterance);
       silence();
       setPlayButton('paused');
-      announce('Leitura pausada');
+      announce(ui('paused'));
     } else if (isPaused) {
       isPaused = false;
-      announce('Retomando a leitura');
+      announce(ui('resuming'));
       unlockPlayer();
       speakBlock(currentIndex, lastCharIndex);
     } else {
-      announce('Lendo');
+      announce(ui('reading'));
       startFrom(currentIndex, 0);
     }
   }
 
   function stop(resetIndex) {
     if (resetIndex === undefined) resetIndex = true;
+    var wasReading = isSpeaking || startTimer !== null;
     isSpeaking = false;
     isPaused = false;
     stopTimers();
@@ -1329,7 +1436,50 @@
     sentenceEnd = -1;
     setPlayButton('idle');
     updateStatus();
-    announce('Leitura parada');
+    notify('');
+    // Every start and every jump goes through here first (resetIndex false), and
+    // "Stopped" would then be the last thing a screen reader is told.
+    if (resetIndex && wasReading) announce(ui('stopped'));
+  }
+
+  // Stopped by the reader, or at the end of the text: next time, from the top.
+  function finish() {
+    stop();
+    rememberPlace(null);
+  }
+
+  /*
+   * Where the reading was, so that a long chapter can go on tomorrow. Only a hash
+   * and a position per page, in this browser, for the last 50 pages; never text.
+   * Nothing moves on arrival: the Play button says "Resume" and starts there, and
+   * Stop goes back to the top.
+   */
+  function rememberPlace(index) {
+    var places = {};
+    try { places = JSON.parse(readStored(PLACES_KEY)) || {}; } catch (e) {}
+    var page = window.location.pathname;
+    delete places[page];           // so that it goes back in as the newest
+    if (index) places[page] = [index, textKey(textOf(blocks[index]))];
+    Object.keys(places).slice(0, -50).forEach(function (old) { delete places[old]; });
+    writeStored(PLACES_KEY, JSON.stringify(places));
+  }
+
+  function recallPlace() {
+    var place = null;
+    try { place = JSON.parse(readStored(PLACES_KEY))[window.location.pathname]; } catch (e) {}
+    if (!place) return;
+    // The page may have been edited since. A few blocks around are tried, not all:
+    // each one looked at has its words wrapped.
+    for (var d = 0; d <= 10; d++) {
+      for (var sign = 1; sign >= -1; sign -= 2) {
+        var el = blocks[place[0] + sign * d];
+        if (!el || textKey(textOf(el)) !== place[1]) continue;
+        currentIndex = place[0] + sign * d;
+        setKeyboardCursor(currentIndex, false);
+        setPlayButton('idle');
+        return;
+      }
+    }
   }
 
   function restartHere() {
@@ -1352,11 +1502,11 @@
     var icon = btn.querySelector('.tts-icon');
     var label = btn.querySelector('.tts-label');
     if (state === 'playing') {
-      icon.textContent = '⏸'; label.textContent = 'Pause';
+      icon.textContent = '⏸'; label.textContent = ui('pause');
       btn.classList.add('tts-playing');
     } else {
       icon.textContent = '▶';
-      label.textContent = (state === 'paused') ? 'Resume' : 'Play';
+      label.textContent = ui(state === 'paused' || currentIndex > 0 ? 'resume' : 'play');
       btn.classList.remove('tts-playing');
     }
     // The pulsing dot marks speech in progress, so it belongs to the bar rather
@@ -1374,13 +1524,23 @@
       : '';
   }
 
+  // For everyone, on the bar and aloud: what the reader has to know or do.
+  function notify(message) {
+    var n = document.getElementById('tts-notice');
+    if (!n || n.textContent === message) return;
+    n.textContent = message;
+    if (message) announce(message);
+  }
+
   function buildBar() {
     if (document.getElementById('tts-reader-bar')) return;
 
     var bar = document.createElement('div');
     bar.id = 'tts-reader-bar';
-    bar.setAttribute('role', 'toolbar');
-    bar.setAttribute('aria-label', 'Read aloud controls');
+    // Not `toolbar`: that role promises arrow keys between the buttons.
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', ui('bar'));
+    bar.setAttribute('lang', uiLang());
 
     var left = document.createElement('div');
     left.className = 'tts-group';
@@ -1396,16 +1556,23 @@
     var play = document.createElement('button');
     play.id = 'tts-play';
     play.type = 'button';
-    play.innerHTML = '<span class="tts-icon">▶</span><span class="tts-label">Play</span>';
+    ['tts-icon', 'tts-label'].forEach(function (name) {
+      var part = document.createElement('span');
+      part.className = name;
+      play.appendChild(part);
+    });
+    play.firstChild.textContent = '▶';
+    play.firstChild.setAttribute('aria-hidden', 'true');
+    play.lastChild.textContent = ui('play');
     play.addEventListener('click', togglePlay);
 
-    var prev = mkButton('⏮', 'Previous block', function () {
+    var prev = mkButton('⏮', ui('prev'), function () {
       startFrom(Math.max(0, currentIndex - 1), 0);
     });
-    var next = mkButton('⏭', 'Next block', function () {
+    var next = mkButton('⏭', ui('next'), function () {
       startFrom(Math.min(blocks.length - 1, currentIndex + 1), 0);
     });
-    var stopBtn = mkButton('⏹', 'Stop', function () { stop(); });
+    var stopBtn = mkButton('⏹', ui('stop'), finish);
     stopBtn.id = 'tts-stop';
 
     left.appendChild(play);
@@ -1422,7 +1589,7 @@
     right.className = 'tts-group';
 
     var rateLabel = document.createElement('label');
-    rateLabel.textContent = 'Speed';
+    rateLabel.textContent = ui('rate');
     rateLabel.setAttribute('for', 'tts-rate');
     var rate = document.createElement('select');
     rate.id = 'tts-rate';
@@ -1440,7 +1607,7 @@
     });
 
     var langLabel = document.createElement('label');
-    langLabel.textContent = 'Lang';
+    langLabel.textContent = ui('lang');
     langLabel.setAttribute('for', 'tts-lang');
     var lang = document.createElement('select');
     lang.id = 'tts-lang';
@@ -1450,7 +1617,7 @@
     });
 
     var voiceLabel = document.createElement('label');
-    voiceLabel.textContent = 'Voice';
+    voiceLabel.textContent = ui('voice');
     voiceLabel.setAttribute('for', 'tts-voice');
     var voice = document.createElement('select');
     voice.id = 'tts-voice';
@@ -1472,6 +1639,9 @@
     right.appendChild(voiceLabel);
     right.appendChild(voice);
     right.appendChild(buildOptsMenu());
+    var close = mkButton('×', ui('close'), function () { setDismissed(true); });
+    close.id = 'tts-close';
+    right.appendChild(close);
 
     /*
      * The live region. Visually hidden, never focusable, `polite` so it waits
@@ -1486,11 +1656,18 @@
     announcer.setAttribute('aria-atomic', 'true');
     bar.appendChild(announcer);
 
+    var notice = document.createElement('div');
+    notice.id = 'tts-notice';
+    bar.appendChild(notice);
+
     bar.appendChild(left);
     bar.appendChild(right);
     document.body.appendChild(bar);
-    document.body.classList.add('tts-reader-active');
-    syncBarPadding();
+
+    var reopen = mkButton('▶', ui('reopen'), function () { setDismissed(false); });
+    reopen.id = 'tts-reopen';
+    reopen.setAttribute('lang', uiLang());
+    document.body.appendChild(reopen);
 
     /*
      * Trigger the slide-in on the NEXT animation frame.
@@ -1509,6 +1686,31 @@
   }
 
   /*
+   * Visitors did not choose this player, so they must be able to send it away.
+   *
+   * Closed means inert, not just hidden: no speech behind an invisible bar, no
+   * click or shortcut that starts one, no Tab stop on a reading cursor nobody
+   * can see. The choice is remembered, and a small button brings the bar back.
+   */
+  function setDismissed(value) {
+    if (value) stop(false);        // keeps the place, for when it comes back
+    dismissed = value;
+    writeStored(DISMISSED_KEY, value ? 'true' : 'false');
+    applyDismissed();
+    // The button that was just used is now hidden: hand its focus to the other.
+    document.getElementById(value ? 'tts-reopen' : 'tts-play').focus();
+  }
+
+  function applyDismissed() {
+    document.body.classList.toggle('tts-reader-active', !dismissed);
+    document.body.classList.toggle('tts-dismissed', dismissed);
+    applyClickMode();
+    var cursor = blocks[keyboardBlockIndex];
+    if (cursor) cursor.setAttribute('tabindex', dismissed ? '-1' : '0');
+    syncBarPadding();
+  }
+
+  /*
    * Reserve exactly as much space at the foot of the document as the bar
    * occupies. A fixed value cannot work: the bar wraps its controls, so its
    * height depends on viewport width and font size, and on a narrow phone it
@@ -1517,7 +1719,7 @@
   function syncBarPadding() {
     var bar = document.getElementById('tts-reader-bar');
     if (!bar) return;
-    document.body.style.paddingBottom = (bar.offsetHeight + 12) + 'px';
+    document.body.style.paddingBottom = dismissed ? '' : (bar.offsetHeight + 12) + 'px';
   }
 
   function watchBarSize() {
@@ -1539,22 +1741,21 @@
     var wrap = document.createElement('div');
     wrap.className = 'tts-opts';
 
-    var toggle = mkButton('⚙', 'O que ler em voz alta', function (e) {
+    var toggle = mkButton('⚙', ui('menu'), function (e) {
       e.stopPropagation();
       var open = wrap.classList.toggle('tts-opts-open');
       toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
     toggle.setAttribute('aria-expanded', 'false');
-    toggle.setAttribute('aria-haspopup', 'true');
 
     var panel = document.createElement('div');
     panel.className = 'tts-opts-panel';
     panel.setAttribute('role', 'group');
-    panel.setAttribute('aria-label', 'O que ler em voz alta');
+    panel.setAttribute('aria-label', ui('menu'));
 
     var title = document.createElement('p');
     title.className = 'tts-opts-title';
-    title.textContent = 'Ler em voz alta:';
+    title.textContent = ui('whatToRead');
     panel.appendChild(title);
 
     Object.keys(DEFAULT_OPTS).forEach(function (key) {
@@ -1572,13 +1773,13 @@
       });
 
       row.appendChild(box);
-      row.appendChild(document.createTextNode(' ' + OPT_LABELS[key]));
+      row.appendChild(document.createTextNode(' ' + ui(key)));
       panel.appendChild(row);
     });
 
     var note = document.createElement('p');
     note.className = 'tts-opts-note';
-    note.textContent = 'Citações narrativas ("Autor (2020) mostra…") são sempre lidas: sem elas a frase perde o sujeito.';
+    note.textContent = ui('citationsNote');
     panel.appendChild(note);
 
     /*
@@ -1590,7 +1791,7 @@
      */
     var clickTitle = document.createElement('p');
     clickTitle.className = 'tts-opts-title tts-opts-title-second';
-    clickTitle.textContent = 'Interação:';
+    clickTitle.textContent = ui('interaction');
     panel.appendChild(clickTitle);
 
     var clickRow = document.createElement('label');
@@ -1605,23 +1806,49 @@
       applyClickMode();
     });
     clickRow.appendChild(clickBox);
-    clickRow.appendChild(document.createTextNode(' Iniciar a leitura ao clicar numa palavra'));
+    clickRow.appendChild(document.createTextNode(' ' + ui('click')));
     panel.appendChild(clickRow);
 
     var clickNote = document.createElement('p');
     clickNote.className = 'tts-opts-note';
-    clickNote.textContent = 'Desligue para selecionar e copiar texto sem que o primeiro clique de um duplo-clique comece a leitura.';
+    clickNote.textContent = ui('clickNote');
     panel.appendChild(clickNote);
+
+    var localRow = document.createElement('label');
+    localRow.setAttribute('for', 'tts-opt-local');
+    var localBox = document.createElement('input');
+    localBox.type = 'checkbox';
+    localBox.id = 'tts-opt-local';
+    localBox.checked = onlyLocal;
+    localBox.addEventListener('change', function () {
+      onlyLocal = localBox.checked;
+      writeStored(LOCAL_KEY, onlyLocal ? 'true' : 'false');
+      var from = selectedVoice();
+      populateVoices();
+      if (onlyLocal && isRemoteVoice(from)) restartHere();
+    });
+    localRow.appendChild(localBox);
+    localRow.appendChild(document.createTextNode(' ' + ui('onlyLocal')));
+    panel.appendChild(localRow);
+
+    var localNote = document.createElement('p');
+    localNote.className = 'tts-opts-note';
+    localNote.textContent = ui('onlyLocalNote');
+    panel.appendChild(localNote);
 
     wrap.appendChild(toggle);
     wrap.appendChild(panel);
 
     // Click anywhere else closes it, but not a click inside the panel itself,
     // which would shut the menu on every checkbox tick.
-    document.addEventListener('click', function (e) {
-      if (wrap.contains(e.target)) return;
+    function closeMenu() {
       wrap.classList.remove('tts-opts-open');
       toggle.setAttribute('aria-expanded', 'false');
+    }
+    document.addEventListener('click', function (e) { if (!wrap.contains(e.target)) closeMenu(); });
+    // Tabbing out of it too: left open, it covers the text.
+    wrap.addEventListener('focusout', function (e) {
+      if (e.relatedTarget && !wrap.contains(e.relatedTarget)) closeMenu();
     });
 
     // Escape closes it too, and hands focus BACK to the ⚙ button. Without the
@@ -1632,8 +1859,7 @@
       if (!wrap.classList.contains('tts-opts-open')) return;
       e.preventDefault();
       e.stopPropagation();
-      wrap.classList.remove('tts-opts-open');
-      toggle.setAttribute('aria-expanded', 'false');
+      closeMenu();
       toggle.focus();
     });
 
@@ -1682,7 +1908,7 @@
   function guessLang(text) {
     var declared = primaryLang(document.documentElement.getAttribute('lang'));
     if (declared && !FUNCTION_WORDS[declared]) return '';
-    var words = String(text || '').toLowerCase().split(/[^a-zà-ÿ]+/);
+    var words = String(text || '').toLowerCase().split(/[^a-z\u00E0-\u00FF]+/);
     var best = '', top = 0, second = 0;
     Object.keys(FUNCTION_WORDS).forEach(function (code) {
       var hits = 0;
@@ -1754,10 +1980,10 @@
     if (stored && (stored === 'all' || seen[stored])) chosen = stored;
     else if (!stored && seen[documentLang()]) chosen = documentLang();
 
-    sel.innerHTML = '';
+    sel.textContent = '';
     var all = document.createElement('option');
     all.value = 'all';
-    all.textContent = 'Todos';
+    all.textContent = ui('allLangs');
     sel.appendChild(all);
     codes.forEach(function (code) {
       var o = document.createElement('option');
@@ -1776,9 +2002,9 @@
   var chosenVoice = readStored(VOICE_KEY) || '';
 
   function populateVoices() {
-    voices = synth.getVoices();
+    voices = synth.getVoices().filter(function (v) { return !onlyLocal || !isRemoteVoice(v); });
     var sel = document.getElementById('tts-voice');
-    if (!sel || (!voices.length && !recorded)) return;
+    if (!sel) return;
 
     var filter = populateLanguages();
     // What the reader is hearing right now outranks anything stored: a voice
@@ -1815,7 +2041,7 @@
     var rest = shown.filter(function (v) { return primaryLang(v.lang) !== docLang; });
     var ordered = preferred.concat(rest);
 
-    sel.innerHTML = '';
+    sel.textContent = '';
     // The recording is listed whatever the language filter says: it belongs to
     // this page, so it is already in the page's language.
     function offer(value, label) {
@@ -1825,14 +2051,15 @@
       sel.appendChild(rec);
     }
     if (recorded) {
-      if (recorded.made || !recorded.voices.length) offer(RECORDED, 'Gravada: ' + recorded.label);
+      if (recorded.made || !recorded.voices.length) offer(RECORDED, ui('recording') + recorded.label);
       // "Kore (feminina)": the first word is the name, all of it is the label.
       recorded.voices.forEach(function (v) { offer(RECORDED + ':' + v.split(' ')[0], 'Google ' + v); });
     }
     ordered.forEach(function (v) {
       var o = document.createElement('option');
       o.value = voiceKey(v);
-      o.textContent = v.name + ' (' + v.lang + ')';
+      o.textContent = v.name + ' (' + v.lang + ')' +
+        (isRemoteVoice(v) && !/online/i.test(v.name) ? ' · ' + ui('online') : '');
       sel.appendChild(o);
     });
 
@@ -1853,8 +2080,9 @@
   function onPointerOver(e) {
     // Prepare the block under the pointer so that, by the time a click lands,
     // its words already carry offsets and click-to-word is an exact lookup.
+    if (!clickToRead || dismissed) return;
     var el = e.target.closest ? e.target.closest('.tts-readable') : null;
-    if (el && blocks.indexOf(el) !== -1) ensurePrepared(el);
+    if (el && !el.dataset.ttsPrepared && blocks.indexOf(el) !== -1) ensurePrepared(el);
   }
 
   /*
@@ -1870,11 +2098,11 @@
    * re-collect cycle would kill playback to change a cursor.
    */
   function applyClickMode() {
-    document.body.classList.toggle('tts-click-disabled', !clickToRead);
+    document.body.classList.toggle('tts-click-disabled', !clickToRead || dismissed);
   }
 
   function onClick(e) {
-    if (!clickToRead) return;
+    if (!clickToRead || dismissed) return;
 
     // Never hijack interactive elements — citation links above all, which must
     // navigate to the bibliography rather than start the reader.
@@ -1895,7 +2123,10 @@
     if (index === -1) return;
 
     ensurePrepared(el);
-    var word = e.target.closest('.tts-word');
+    // Without a pointer passing over it first, the words did not exist when the
+    // click was aimed: ask again what is under it.
+    var word = e.target.closest('.tts-word') || document.elementFromPoint(e.clientX, e.clientY);
+    word = word && word.closest('.tts-word');
     var offset = (word && el.contains(word)) ? (parseInt(word.dataset.offset, 10) || 0) : 0;
     // A click also plants the reading cursor, so switching from mouse to
     // keyboard mid-document continues from the paragraph just clicked.
@@ -1916,7 +2147,8 @@
     var i = sel.selectedIndex + step;
     if (i < 0 || i >= sel.options.length) return;
     sel.selectedIndex = i;
-    announce('Velocidade ' + sel.options[i].textContent);
+    writeStored(RATE_KEY, sel.value);
+    announce(ui('rateNow') + sel.options[i].textContent);
     restartHere();
   }
 
@@ -1946,7 +2178,7 @@
    * physical key and stays put.
    */
   function onKeyDown(e) {
-    if (e.defaultPrevented || isTypingTarget(e.target)) return;
+    if (dismissed || e.defaultPrevented || isTypingTarget(e.target)) return;
     if (e.ctrlKey || e.metaKey) return;
 
     if (!e.altKey) {
@@ -1956,7 +2188,7 @@
       if (e.key === 'ArrowUp') { e.preventDefault(); setKeyboardCursor(focused - 1, true); return; }
       if (e.key === 'Enter') {
         e.preventDefault();
-        announce('Lendo');
+        announce(ui('reading'));
         startFrom(focused, 0);
       }
       return;
@@ -1978,7 +2210,7 @@
     }
 
     if (e.code === 'KeyP') { e.preventDefault(); togglePlay(); }
-    else if (e.code === 'Period' || e.code === 'NumpadDecimal') { e.preventDefault(); stop(); }
+    else if (e.code === 'Period' || e.code === 'NumpadDecimal') { e.preventDefault(); finish(); }
     else if (e.code === 'ArrowUp') { e.preventDefault(); adjustRate(1); }
     else if (e.code === 'ArrowDown') { e.preventDefault(); adjustRate(-1); }
   }
@@ -1989,6 +2221,7 @@
    * wherever the cursor was last parked.
    */
   function onFocusIn(e) {
+    if (dismissed) return;
     var index = e.target && e.target.closest ? blocks.indexOf(e.target.closest('.tts-readable')) : -1;
     if (index !== -1 && index !== keyboardBlockIndex) setKeyboardCursor(index, false);
   }
@@ -2001,7 +2234,8 @@
       synth.onvoiceschanged = populateVoices;
     }
     collectBlocks();
-    applyClickMode();
+    recallPlace();
+    applyDismissed();
     document.addEventListener('pointerover', onPointerOver);
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKeyDown);
