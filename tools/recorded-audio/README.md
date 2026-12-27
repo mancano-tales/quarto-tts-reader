@@ -25,7 +25,7 @@ The steps below use Google. For the other two, read their section first: only th
 
 ## Before you start
 
-- A Quarto website that already uses tts-reader 2.5.1 or later ([how to install](../../README.md)).
+- A Quarto website that already uses tts-reader 2.6.0 or later ([how to install](../../README.md)).
 - [Node.js](https://nodejs.org/) 24.15 or later.
 - [Git](https://git-scm.com/).
 - For step 3 onwards, an account with the service you chose (not needed for the voices on your computer).
@@ -69,10 +69,11 @@ You need no key and no account for this step. In the same terminal, list the pag
 node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html _site/posts/one.html --out audio
 ```
 
-The tool's messages are in Portuguese. This one means that 121 characters would be sent, none has been used this month, and the limit is 450,000:
+It answers with what it would send and what is left of the month:
 
 ```text
-chirp3-hd: 121 a enviar + 0 já usados no mês, teto 450000
+chirp3-hd: 121 to send + 0 already used this month, limit 450000
+Cost estimate: nothing was sent. Repeat with --send to record.
 ```
 
 To rehearse everything with beeps instead of a voice, and no key, add `--mock --send`, run `quarto render` and preview the site with `quarto preview`. Do not publish the beeps: record with the real voice first (step 4).
@@ -114,7 +115,7 @@ node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html _si
 
 Run `quarto render` again, so the recordings are copied into the site. Open a page, press play, and publish as usual.
 
-Do not delete `audio/state.json`: the rule in step 1 only keeps it off the published site. It remembers what you have already recorded, so you never pay twice for the same paragraph. After editing a page, render, record and render again: only the changed paragraphs are sent.
+Do not delete `audio/state.json`: the rule in step 1 only keeps it off the published site. It remembers what you have already recorded, so you never pay twice for the same paragraph. After editing a page, render, record and render again: only the changed paragraphs are sent. Two warnings: a page called `state.qmd` cannot be recorded, because its list of recordings would take the place of that file; and if you delete a recording, the tool makes it again, which counts as new.
 
 ## Choose another Google voice
 
@@ -166,7 +167,7 @@ No key, no account and no graphics card. Your visitors install nothing: they hea
    uv run ../quarto-tts-reader/tools/recorded-audio/local-voices.py
    ```
 
-   Leave that window open. Each voice is downloaded the first time you use it.
+   Leave that window open. Each voice is downloaded the first time you use it, always in the same version that was tested here.
 
 2. Skip step 3. In steps 2 and 4, add `--service local`, with no key, and choose a voice with `--pt` or `--en`:
 
@@ -192,12 +193,12 @@ The voices are kept in `quarto-tts-voices`, in your home folder. To use another 
 
 | What you see | What to do |
 |---|---|
-| `sem <meta name="tts-reader-audio">` | The page was rendered before step 1. Render it again. |
-| `falta GOOGLE_TTS_API_KEY` | The key is not loaded in this terminal window. Repeat step 4. The same goes for `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`. |
+| `no <meta name="tts-reader-audio">` | The page was rendered before step 1. Render it again. |
+| `GOOGLE_TTS_API_KEY is not loaded` | The key is not loaded in this terminal window. Repeat step 4. The same goes for `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`. |
 | `Azure 401` | The key and the region do not match. |
-| `não respondeu` | The voices on your computer are off. Start them again and leave that window open. |
-| `passaria do teto mensal` | The recording would pass the monthly limit; nothing was sent. Record fewer pages, or raise the limit with `--max-chars`, knowing that the service may charge you. |
-| `falhou …: Google TTS 403` | Check that billing and the API are on, and that the key is restricted to the right API. |
+| `did not answer` | The voices on your computer are off. Start them again and leave that window open. |
+| `would pass the monthly limit` | The recording would pass the monthly limit; nothing was sent. Record fewer pages, or raise the limit with `--max-chars`, knowing that the service may charge you. |
+| `failed …: Google TTS 403` | Check that billing and the API are on, and that the key is restricted to the right API. |
 | The page plays the browser voice | Run `quarto render` after recording. If the reader changed the listening options in the ⚙ menu, the browser voice is expected. |
 
 ## Storing the audio elsewhere
@@ -241,4 +242,4 @@ On a page not made with Quarto, load `tts-reader.js` and `tts-reader.css`, keep 
 
 ## For contributors
 
-The recorded text is the [listening version](../../README.md#the-listening-version) of the page, produced by the player itself: no citations, page numbers, URLs or BibTeX, and tables read as sentences. Run the tests with `npm --prefix tools/recorded-audio test` and `python -m unittest discover -s tools/recorded-audio`.
+The recorded text is the [listening version](../../README.md#in-the-text) of the page, produced by the player itself: no citations, page numbers, URLs or BibTeX, and tables read as sentences. Run the tests with `npm --prefix tools/recorded-audio test` and `python -m unittest discover -s tools/recorded-audio`. Any change to those rules, or to `textKey` in the player, makes the recordings of the paragraphs it touches out of date.

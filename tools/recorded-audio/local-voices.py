@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10,<3.14"
-# dependencies = ["kokoro-onnx", "piper-tts", "soundfile", "numpy"]
+# dependencies = ["kokoro-onnx==0.7.0", "piper-tts==1.9.2", "soundfile==0.14.0", "numpy>=2,<3"]
 # ///
 """Free voices on your own computer, for generate.mjs --service local.
 
@@ -24,7 +24,8 @@ MAX_BYTES = 100_000
 
 HF = "https://huggingface.co"
 KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
-OFFICIAL = f"{HF}/rhasspy/piper-voices/resolve/main/pt/pt_BR"
+# Exact versions, so that a file changed upstream never runs here unseen.
+OFFICIAL = f"{HF}/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/pt/pt_BR"
 OPEN = f"{HF}/OpenVoiceOS"
 
 
@@ -39,9 +40,9 @@ def kokoro(lang):
 VOICES = {
     "faber": piper(f"{OFFICIAL}/faber/medium/pt_BR-faber-medium.onnx", "CC0"),
     "cadu": piper(f"{OFFICIAL}/cadu/medium/pt_BR-cadu-medium.onnx", "CC0"),
-    "dii": piper(f"{OPEN}/pipertts_pt-BR_dii/resolve/main/dii_pt-BR.onnx", "CC BY-NC-ND 4.0, non-commercial"),
-    "miro": piper(f"{OPEN}/pipertts_pt-BR_miro/resolve/main/miro_pt-BR.onnx", "CC BY-NC-ND 4.0, non-commercial"),
-    "helena": piper(f"{HF}/brunodbarros/piper-tts-pt_BR-helena-medium/resolve/main/pt_BR-helena-medium.onnx", "MIT"),
+    "dii": piper(f"{OPEN}/pipertts_pt-BR_dii/resolve/f44c9fc612d6e27a847b57bb042c1ef67f07cd2e/dii_pt-BR.onnx", "CC BY-NC-ND 4.0, non-commercial"),
+    "miro": piper(f"{OPEN}/pipertts_pt-BR_miro/resolve/bb3c79a323d3538b528df60508343cfdf37f3def/miro_pt-BR.onnx", "CC BY-NC-ND 4.0, non-commercial"),
+    "helena": piper(f"{HF}/brunodbarros/piper-tts-pt_BR-helena-medium/resolve/6788f423a3b8af669f19b7155b5070df3d35c00e/pt_BR-helena-medium.onnx", "MIT"),
     "pf_dora": kokoro("pt-br"), "pm_alex": kokoro("pt-br"), "pm_santa": kokoro("pt-br"),
     "af_heart": kokoro("en-us"), "af_bella": kokoro("en-us"), "am_michael": kokoro("en-us"), "bf_emma": kokoro("en-gb"),
 }
@@ -75,6 +76,8 @@ def load(voice):
 
         def speak(text):
             chunks = list(model.synthesize(text))
+            if not chunks:
+                raise ValueError("nothing in this text can be spoken")
             return np.concatenate([c.audio_float_array for c in chunks]), chunks[0].sample_rate
         return speak
     from kokoro_onnx import Kokoro
@@ -85,7 +88,8 @@ def load(voice):
 def mp3(samples, rate):
     import soundfile
     out = io.BytesIO()
-    soundfile.write(out, samples, rate, format="MP3")
+    # Constant bitrate: a long paragraph is recorded in pieces, joined later, and only then can a browser seek in it exactly.
+    soundfile.write(out, samples, rate, format="MP3", bitrate_mode="CONSTANT", compression_level=0.7)
     return out.getvalue()
 
 
@@ -135,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
             body = json.loads(self.rfile.read(size))
             text, voice = body["input"].strip(), body["voice"]
-            if not text:
+            if not text or not isinstance(voice, str):
                 raise ValueError
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.reply(400, {"error": "send JSON with input and voice"})

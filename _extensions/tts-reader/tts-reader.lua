@@ -4,12 +4,14 @@
 
   Loads the player's JS/CSS into HTML output, unless explicitly switched off.
 
-  One guard and one switch, both deliberate:
+  Two guards and one switch, all deliberate:
 
     1. `is_format("html:js")` — the `:js` suffix restricts this to HTML formats
        that actually support JavaScript, so nothing reaches PDF, DOCX, or the
        plain-HTML targets where the player could not run anyway. This one is a
-       guard and must never be relaxed to plain `html`.
+       guard and must never be relaxed to plain `html`. Slides pass it, so they are
+       refused by name: the player knows nothing of slides, would read the hidden
+       ones and would cover the controls.
 
     2. `tts-reader-enabled`, defaulting to TRUE since v2.0.0 — the opt-in is
        registering the filter at all, so listing it in `filters:` is taken as
@@ -39,7 +41,7 @@ local function is_enabled(meta)
 end
 
 local function attribute(value)
-  return (value:gsub('&', '&amp;'):gsub('"', '&quot;'):gsub('<', '&lt;'))
+  return (value:gsub('&', '&amp;'):gsub('"', '&quot;'):gsub('<', '&lt;'):gsub('>', '&gt;'))
 end
 
 -- Announce the recordings: the base address, plus this page's path inside the
@@ -74,12 +76,12 @@ local function announce_audio(meta)
 end
 
 function Pandoc(doc)
-  if not quarto.doc.is_format('html:js') then return doc end
+  if not quarto.doc.is_format('html:js') or quarto.doc.is_format('revealjs') then return doc end
   if not is_enabled(doc.meta) then return doc end
 
   quarto.doc.add_html_dependency({
     name = 'tts-reader',
-    version = '2.5.1',
+    version = '2.6.0',
     scripts = { { path = 'tts-reader.js', attribs = { defer = 'true' } } },
     stylesheets = { 'tts-reader.css' }
   })

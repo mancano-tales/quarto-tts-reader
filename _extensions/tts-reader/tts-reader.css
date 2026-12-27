@@ -16,10 +16,11 @@
 
 :root {
   --tts-ink: #1F1B17;         /* warm near-black — bar chrome, text on highlights */
-  --tts-ink-soft: #C9BFAB;    /* bar labels: 9.5:1 on --tts-ink                   */
-  --tts-accent: #D06224;      /* terracotta — the 3px rule, the play button       */
-  --tts-accent-soft: #E0895A; /* current word: 6.5:1 with --tts-ink on it         */
-  --tts-accent-tint: #F5E5D5; /* current sentence: 13.4:1 with --tts-ink on it    */
+  --tts-ink-soft: #C9BFAB;    /* bar labels: 9.4:1 on --tts-ink                   */
+  --tts-accent: #D06224;      /* terracotta — the 3px rule, outlines              */
+  --tts-accent-deep: #B04E18; /* the play button: 5.0:1 with the text on it       */
+  --tts-accent-soft: #E0895A; /* current word: 6.4:1 with --tts-ink on it         */
+  --tts-accent-tint: #F5E5D5; /* current sentence: 13.9:1 with --tts-ink on it    */
   --tts-rule: rgba(237, 228, 211, 0.20);
   --tts-mono: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
 }
@@ -31,7 +32,7 @@
  * exactly the bug fixed in v1.1.0: the text colour here is pinned dark, so a
  * dark background would make the highlighted words unreadable precisely while
  * they are being read. Light warm backgrounds with pinned dark text work under
- * every Quarto theme. Only the bar chrome below responds to the theme.
+ * every Quarto theme. The bar is dark in both, so it needs no second version.
  */
 
 /* Word currently being spoken. */
@@ -61,7 +62,7 @@
  * rather than turning into ordinary body text for the moment it is read.
  *
  * Two different blues, because the two backgrounds are different: #1D4ED8 gives
- * 5.6:1 on the pale sentence tint but only 1.9:1 on the terracotta of the
+ * 5.4:1 on the pale sentence tint but only 1.9:1 on the terracotta of the
  * active word, where it would vanish. #12306E holds 4.7:1 there. The underline
  * is belt and braces: it identifies the link by shape as well as by hue, and
  * `text-decoration` does not participate in layout, so it is safe under the
@@ -175,7 +176,8 @@ body.tts-click-disabled .tts-readable {
   gap: 10px;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 16px;
+  /* The home indicator of a phone without buttons sits on the last 34px. */
+  padding: 9px 16px calc(9px + env(safe-area-inset-bottom, 0px));
   background: var(--tts-ink);
   color: #EDE4D3;
   border-top: 3px solid var(--tts-accent);
@@ -198,6 +200,8 @@ body.tts-click-disabled .tts-readable {
 
 #tts-reader-bar .tts-group {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 8px;
   align-items: center;
 }
@@ -229,7 +233,7 @@ body.tts-click-disabled .tts-readable {
 }
 
 #tts-reader-bar #tts-play {
-  background: var(--tts-accent);
+  background: var(--tts-accent-deep);
   color: #FFF7EF;
   opacity: 1;
   padding: 5px 12px;
@@ -240,13 +244,13 @@ body.tts-click-disabled .tts-readable {
 
 #tts-reader-bar #tts-play .tts-label {
   font-family: var(--tts-mono);
-  font-size: 10px;
-  letter-spacing: 0.13em;
+  font-size: 12px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 #tts-reader-bar #tts-play:hover {
-  background: #B9531C;
+  background: #97410F;
 }
 
 /* The pulsing dot from the planning-repo mini-player: the one piece of motion
@@ -276,8 +280,8 @@ body.tts-click-disabled .tts-readable {
    bar look like browser chrome. */
 #tts-reader-bar label {
   font-family: var(--tts-mono);
-  font-size: 9px;
-  letter-spacing: 0.13em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--tts-ink-soft);
 }
@@ -290,7 +294,8 @@ body.tts-click-disabled .tts-readable {
   padding: 4px 6px;
   font-size: 0.82rem;
   cursor: pointer;
-  max-width: 200px;
+  min-width: 0;
+  max-width: min(200px, 45vw);
 }
 
 #tts-reader-bar select:focus-visible {
@@ -316,7 +321,11 @@ body.tts-click-disabled .tts-readable {
   position: absolute;
   bottom: calc(100% + 12px);
   right: 0;
-  min-width: 17rem;
+  width: 19rem;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 12px 14px;
   background: #17140F;
   border: 1px solid var(--tts-rule);
@@ -326,6 +335,50 @@ body.tts-click-disabled .tts-readable {
   text-align: left;
 }
 
+/* Where the bar wraps, the ⚙ button may sit at either end: hang the panel from the
+   bar and not from the button, or part of it leaves the screen. */
+@media (max-width: 760px) {
+  #tts-reader-bar .tts-opts {
+    position: static;
+  }
+  #tts-reader-bar .tts-opts-panel {
+    bottom: calc(100% + 8px);
+    left: 16px;
+    right: 16px;
+    width: auto;
+    max-height: 55vh;
+  }
+}
+
+/* A phone: two rows instead of three, and buttons that a thumb can hit. The labels
+   stay for screen readers; the choices are recognisable without them. */
+@media (max-width: 560px) {
+  #tts-reader-bar .tts-group {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  #tts-reader-bar .tts-group > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #tts-reader-bar button,
+  #tts-reader-bar #tts-play {
+    padding: 8px 11px;
+  }
+  #tts-reader-bar select {
+    padding: 7px 4px;
+  }
+  #tts-reader-bar #tts-voice {
+    flex: 1 1 0;
+    max-width: none;
+  }
+}
+
 #tts-reader-bar .tts-opts-open .tts-opts-panel {
   display: block;
 }
@@ -333,8 +386,8 @@ body.tts-click-disabled .tts-readable {
 #tts-reader-bar .tts-opts-title {
   margin: 0 0 8px;
   font-family: var(--tts-mono);
-  font-size: 9px;
-  letter-spacing: 0.13em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--tts-ink-soft);
 }
@@ -367,18 +420,67 @@ body.tts-click-disabled .tts-readable {
 
 #tts-reader-bar .tts-opts-note {
   margin: 8px 0 0;
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   line-height: 1.4;
   color: var(--tts-ink-soft);
-  opacity: 0.75;
+}
+
+/* What the reader has to know: the voice did not answer, there is no voice. */
+#tts-notice {
+  flex-basis: 100%;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: #FFD9A8;
+}
+
+#tts-notice:empty {
+  display: none;
 }
 
 #tts-reader-bar .tts-status {
   font-family: var(--tts-mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
+  font-size: 12px;
+  letter-spacing: 0.05em;
   color: var(--tts-ink-soft);
-  min-width: 8ch;
+  min-width: 7ch;
+}
+
+/* Closed by the reader: the bar goes away whole, and one small button stays in
+   the corner to bring it back. */
+body.tts-dismissed #tts-reader-bar {
+  display: none;
+}
+
+#tts-reopen {
+  display: none;
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 9999;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--tts-rule);
+  border-radius: 50%;
+  background: var(--tts-ink);
+  color: #EDE4D3;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+body.tts-dismissed #tts-reopen {
+  display: block;
+}
+
+#tts-reopen:hover {
+  background: var(--tts-accent-deep);
+}
+
+#tts-reopen:focus-visible {
+  outline: 2px solid var(--tts-accent);
+  outline-offset: 3px;
 }
 
 /* Keep the last lines of the document reachable above the fixed bar.
@@ -407,23 +509,23 @@ body.tts-reader-active {
 }
 
 @media print {
-  #tts-reader-bar { display: none !important; }
+  #tts-reader-bar, #tts-reopen { display: none !important; }
   body.tts-reader-active { padding-bottom: 0 !important; }
 }
 
-/* Windows High Contrast and similar forced-colour modes discard author
-   background-color and box-shadow outright, which would erase the highlight
-   entirely — the reader would appear to do nothing. Outlines survive, and
-   `Highlight` is the system colour meant for exactly this. */
+/* Windows High Contrast and similar forced-colour modes discard author colours
+   and box-shadow outright, which would erase the highlight entirely — the reader
+   would appear to do nothing. System colours survive, and `Highlight` is the one
+   meant for exactly this, in the palette that the person chose. */
 @media (forced-colors: active) {
-  .tts-word.tts-word-active,
   .tts-word.tts-sentence-active,
   .tts-block-active {
     outline: 2px solid Highlight;
     outline-offset: 1px;
-    forced-color-adjust: none;
   }
-  .tts-word.tts-word-active {
-    outline-width: 3px;
+  .tts-word.tts-word-active,
+  a .tts-word.tts-word-active {
+    background-color: Highlight;
+    color: HighlightText;
   }
 }

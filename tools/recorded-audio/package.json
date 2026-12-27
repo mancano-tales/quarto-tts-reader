@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=24.15" },
-  "scripts": { "test": "node --test test.mjs" },
+  "scripts": { "test": "node --test --test-force-exit test.mjs" },
   "dependencies": { "jsdom": "^31.3.0" }
 }

@@ -1,174 +1,78 @@
 # tts-reader
 
-A read-aloud player for Quarto HTML documents. It speaks the document with the
-browser's built-in speech synthesis, highlights the word and sentence being
-read, and lets you click any word to start from exactly there.
+A read-aloud player for Quarto HTML documents. Click any word and it reads from there, lighting each word as it is spoken.
 
-It is designed for **auditory reading and text review**: helping authors listen
-to their own prose while drafting, as well as assisting dyslexic readers,
-second-language learners, readers with visual fatigue or ADHD, and anyone who
-prefers listening to long-form articles.
+![A Quarto page being read: the current word is highlighted in orange and its sentence in a paler tone, with the player bar at the bottom](site/assets/player.png)
+
+- **No account and no key.** It speaks with the voice that each reader's browser already has.
+- **Made for the ear.** Citations in parentheses, page numbers, web addresses and BibTeX are seen and not heard, and tables are read as sentences.
+- **Better voices when you want them.** Record a page once with your own Google or Azure key, or with free voices that run on your computer, and every visitor hears the recording.
+- **Works from the keyboard**, remembers where each reader stopped, and can be closed.
+
+It is meant for authors who proofread by ear, and for readers who have dyslexia, tired eyes or a second language, or who would rather listen.
 
 > [!NOTE]
-> **Screen Readers Notice**: This extension is not a replacement for native
-> screen readers (such as NVDA or JAWS) used by visually impaired users.
-> Synthesizing speech over a running screen reader creates conflicting dual
-> audio. Users of dedicated screen readers should keep their assistive software
-> active instead.
+> This is not a screen reader. People who use NVDA, JAWS or VoiceOver already have a better one, and two voices at once help nobody. They can close the player with ×.
 
 ## Install
+
+You need Quarto 1.4 or later. In your project's folder:
 
 ```bash
 quarto add mancano-tales/quarto-tts-reader
 ```
 
-Then update later with:
-
-```bash
-quarto update mancano-tales/quarto-tts-reader
-```
+This creates an `_extensions` folder. If you use Git, commit it. To update later, run `quarto update mancano-tales/quarto-tts-reader`.
 
 ## Use
 
-Add the filter to your document:
+Add the filter to a document, or to `_quarto.yml` for a whole site:
 
 ```yaml
----
 title: "My chapter"
 format: html
 filters:
   - tts-reader
----
 ```
 
-Starting in v2.0.0, registering `tts-reader` in `filters:` enables the player by default in HTML output.
+Render, open the page and press Play. [`example.qmd`](example.qmd) shows everything the player does.
 
-### Disabling on publication (Kill Switch)
-
-If you register `tts-reader` globally in `_quarto.yml` but want to exclude the player from a published site, use `tts-reader-enabled: false` or pass the command-line flag `-M tts-reader-enabled=false`:
-
-```yaml
----
-title: "Published Chapter"
-format: html
-filters:
-  - tts-reader
-tts-reader-enabled: false
----
-```
+To render without the player, set `tts-reader-enabled: false`, or decide it on the command line:
 
 ```bash
-# publish command with kill switch:
 quarto render chapter.qmd --to html -M tts-reader-enabled=false
 ```
 
-The filter also refuses to load outside HTML formats that support JavaScript,
-so PDF and DOCX output is untouched whatever the flag says.
+PDF, Word and RevealJS outputs never get the player, whatever the options say.
 
-## Controls
+## Options
 
-| Control | What it does |
-|---|---|
-| Play / Pause | Starts, or pauses and resumes near the word where you stopped |
-| ⏮ / ⏭ | Previous / next block |
-| ⏹ | Stop and clear highlighting |
-| Speed | 0.75× to 2×, keeps your place when changed, remembered per browser |
-| Lang | Narrows the voice list to one language; `Todos` shows every voice |
-| Voice | Any voice the browser exposes; keeps your place when changed, remembered per browser |
-| Click a word | Starts reading from that word — can be switched off in the ⚙ menu |
+None is required. They go in the document or in `_quarto.yml`.
 
-The language filter groups by the primary subtag, so choosing `pt` shows both
-`pt-BR` and `pt-PT` voices. It starts on the language the text is actually
-written in (Portuguese, English and Spanish are recognised; any other declared
-`lang` is trusted), because a document that never declared `lang:` gets
-`lang="en"` from Quarto. Until you pick a voice, the player takes the best one
-for that language: Microsoft Natural first, then other online voices. Online
-voices send the text to their maker; pick a local one for confidential pages.
-Changing the filter never interrupts
-what is playing: the voice being spoken stays in the list even when the filter
-excludes it, until you pick a different one.
+| Option | Default | What it does |
+|---|---|---|
+| `tts-reader-enabled` | `true` | `false` leaves the player out |
+| `tts-reader-skip` | none | CSS selector of what is seen and not heard, such as `"#appendix, .sidebar-note"` |
+| `tts-reader-audio` | none | Address of the [recordings](#recorded-voices), such as `audio/` |
+| `tts-reader-live` | none | Only for sites behind a login: address that records missing paragraphs on demand. Needs `tts-reader-audio` |
+| `tts-reader-voices` | none | Voices that address offers in the menu, such as `"Kore (female), Charon (male)"`. Needs `tts-reader-live` |
 
-Turning **click a word** off in the ⚙ menu lets you double-click to select and
-copy text without the first click of the pair starting the reader. The keyboard
-cursor keeps working either way.
+## In the text
 
-Citation links, footnote markers and other interactive elements stay clickable —
-clicking a link navigates, it does not start the reader. Footnote reference
-numbers are excluded from the spoken text, so you will not hear a stray digit
-read out mid-sentence.
-
-### Keyboard
-
-The whole player works without a mouse, including starting from a chosen point
-in the text.
-
-| Key | What it does |
-|---|---|
-| `Tab` into the text | Lands on the **reading cursor** — one stop for the whole document, not one per paragraph |
-| `↑` / `↓` | Move the cursor to the previous / next paragraph (only while the cursor holds focus) |
-| `Enter` | Start reading from the paragraph under the cursor |
-| `Alt` + `P` | Play / Pause |
-| `Alt` + `Shift` + `←` / `→` | Previous / next block |
-| `Alt` + `.` | Stop |
-| `Alt` + `↑` / `↓` | Faster / slower |
-| `Esc` | Close the ⚙ menu and return focus to its button |
-
-Two choices worth knowing about, because they are not the obvious ones. The
-shortcuts use `Alt` rather than bare letters (`j`/`k`/`l`) because NVDA and JAWS
-treat single letters as quick-navigation keys in browse mode and swallow them
-before a page ever sees them — bare-letter shortcuts would be dead keys for
-part of the intended audience. And previous/next is `Alt`+`Shift`+arrow rather
-than `Alt`+arrow because `Alt`+`←` is Back in Chrome, Edge and Firefox, which
-would navigate away from the page mid-sentence.
-
-The reading cursor is a single Tab stop by design: a chapter holds thousands of
-words and hundreds of paragraphs, and making each one focusable would bury the
-page under Tab stops for the people who navigate by keyboard.
-
-## Recorded audio (optional)
-
-Pages can also play premium audio made once per paragraph and stored, with the
-browser voice as the fallback for anything not recorded. The voice comes
-from Google or Azure, with a key of your own that never reaches the page, or from
-free voices that run on your own computer. Step-by-step guide:
-[tools/recorded-audio](tools/recorded-audio/README.md).
-
-| Metadata | What it does |
-|---|---|
-| `tts-reader-audio` | Address where the recordings live |
-| `tts-reader-live` | Address, on the same site and **behind a login**, that records missing paragraphs on demand |
-| `tts-reader-voices` | Voices that server offers in the menu, such as `"Kore (feminina), Charon (masculina)"` |
-
-On a phone, recorded audio is meant to go on with the screen locked, with pause and
-previous/next block on the lock screen: the next two minutes are kept in memory.
-The browser's own voices stop when the screen locks, and closing the page always
-stops the reading.
-
-Without them, nothing changes. **Natural voices exist only in Microsoft Edge**;
-Chrome lists Windows' and Google's own.
-
-## The listening version
-
-A page made to be read is not a script to be heard. By default the player
-adapts what it says, and changes nothing on screen. "Adaptar para ouvir", in the
-⚙ menu, turns this off.
+The player leaves out what only the eye needs. The rules are automatic, and careful: when in doubt, the text is read.
 
 | On the page | What is heard |
 |---|---|
-| `[pp. 797–798]`, `(§3)`, URLs and DOIs | Nothing |
-| `(Muller & Kogan, 2010)` typed as plain text | Nothing, unless "Citações" is on |
-| `Evans (1995) argues`, `(after 1989)` | Read: the sentence needs them |
-| BibTeX entry and its callout, date, section number | Nothing |
-| A full reference as the subtitle | Author and year |
-| A table | One row at a time, as sentences. Column names in the first row; afterwards only before numbers and long cells |
+| `(Silva & Souza, 2019)`, `[pp. 797–798]`, `(§3)`, web addresses and DOIs | Nothing |
+| `Silva and Souza (2019) argue`, `(after 1989)` | Everything: the sentence needs it |
+| BibTeX entries, dates under the title, section numbers | Nothing |
+| A table | One sentence per row, with the names of the columns |
+| Formulas drawn by MathJax or KaTeX | Nothing |
 
-A folded callout opens when the reading reaches it. Tables with merged cells are
-read cell by cell. The rules can be wrong: `(Diadema, 1982)` looks like a
-citation. When they are, or when a passage deserves its own wording, say so in
-the document:
+When the rules get it wrong, or a passage deserves its own wording, say so in the document:
 
 ```markdown
-A drop of [7.3 p.p.]{tts="seven point three percentage points"}.
+The rate fell by [7.3 p.p.]{tts="seven point three percentage points"}.
 
 ::: {tts="The table shows that the effect exists only among appointees."}
 | ... |
@@ -179,49 +83,91 @@ Seen, not heard.
 :::
 ```
 
-The words of `tts=` replace the ones on screen, so there the whole passage
-lights up instead of each word. For a whole site, `tts-reader-skip` takes a CSS
-selector, in `_quarto.yml` or a folder's `_metadata.yml`:
+Readers can turn all of this off, or have the citations read, in the ⚙ menu.
 
-```yaml
-tts-reader-skip: "#mapa-argumentativo"
-```
+## Controls
 
-## Known limitations
+| | Mouse or touch | Keyboard |
+|---|---|---|
+| Play, pause and resume | ▶ | `Alt` + `P` |
+| Start at a point | Click the word | `Tab` into the text, `↑` `↓` to choose the paragraph, `Enter` |
+| Previous or next paragraph | ⏮ ⏭ | `Alt` + `Shift` + `←` or `→` |
+| Stop, and go back to the top | ⏹ | `Alt` + `.` |
+| Slower or faster, from 0.75× to 2× | Speed | `Alt` + `↓` or `↑` |
+| Choose language and voice | Lang, Voice | `Tab` to the menus |
+| Choose what is read, and which voices are offered | ⚙ | `Esc` closes it |
+| Close the player | × | `Tab` to × |
 
-**Word-level highlighting depends on the voice.** Browsers expose two kinds:
-local voices, which run on your machine, and remote ones (Microsoft "Natural"
-and "Online", Google voices) which stream from the network. Remote voices sound
-considerably better, and some **do not report word boundaries at all** —
-the browser simply never fires the event the highlighting depends on. (Edge's
-Portuguese Natural voices did report every word when measured in Edge 159, in
-December 2026.) When that happens the player detects it and shades the whole block instead of the current
-word, and reading continues normally. This is a limitation of the speech API,
-not something this extension can fix. If per-word highlighting matters more to
-you than voice quality, pick a local voice.
+Speed, voice, options and the place where the reading stopped are remembered in the reader's browser. The buttons are in English or Portuguese, following the text.
 
-**Pause is approximate.** Chromium's native pause/resume is unreliable, so the
-player cancels and re-speaks the remainder from the last confirmed word instead.
-You may hear a word repeat or get skipped at the seam. With a voice that does
-not report boundaries (see above), resume restarts the current block.
+The shortcuts use `Alt` because screen readers take single letters for themselves, and `Alt` + `←` alone is the browser's Back.
 
-**Browser support.** Developed and tested against Chromium browsers, Microsoft
-Edge in particular, for its voice quality. It should degrade gracefully
-elsewhere and does nothing at all in browsers without `speechSynthesis`.
+## Voices
 
-## Verifying a change
+| | Browser's voice | Recorded, Google or Azure | Recorded, on your computer |
+|---|---|---|---|
+| To set up | Nothing | A key of your own | A program, about 1 GB |
+| Cost | Nothing | Free up to a monthly limit | Nothing |
+| Languages | Those of the browser | Portuguese and English | Portuguese and English |
+| Highlights | Each word, when the voice reports it; otherwise the paragraph | The sentence; each word with some Google voices | The sentence |
+| Phone with the screen locked | Stops | Made to go on | Made to go on |
 
-Render the bundled example and follow the checks written into it:
+The player picks the best browser voice for the language of the text. Microsoft Edge has the most natural ones, called "Natural".
+
+### Recorded voices
+
+You record each paragraph once, on your computer, before publishing. Visitors play the files, so they never use your key or your quota. A paragraph that you edit afterwards goes back to the browser's voice until you record it again, so a recording never says something the page no longer says.
+
+**[Step-by-step guide](tools/recorded-audio/README.md)**: Google and Azure keys, free voices, cost control, private sites.
+
+## Privacy
+
+| | Where the text goes |
+|---|---|
+| Browser's voice on the device | Nowhere |
+| Browser's voice marked "online" | To the company that makes the voice, such as Microsoft or Google |
+| Recorded with Google or Azure | To that company, once, when you record |
+| Recorded on your computer | Nowhere |
+
+The player itself has no tracking and no cookies, and makes no request except for your own recordings. Readers can keep to the voices of their device with "Only voices on this device", in the ⚙ menu.
+
+## Compatibility
+
+| | |
+|---|---|
+| Quarto | 1.4 or later, HTML documents, websites and books. Not RevealJS |
+| `embed-resources: true` | Works, except for recordings, which stay outside the file |
+| Browsers | Every change is tested in Chromium, Firefox and WebKit (Safari's engine), and at the size of an iPhone and an Android phone |
+| No voice in the browser | The player does not appear, unless the page has recordings |
+| Content-Security-Policy | The site must allow its own scripts and styles; for recordings, also `media-src 'self' blob: data:` |
+
+The automatic tests use a pretend voice: they check what is said and highlighted, not how it sounds.
+
+### Known limits
+
+- **Highlighting depends on the voice.** Browser voices that do not report each word shade the whole paragraph instead.
+- **Pausing is approximate** with browser voices, because the browsers' own pause is unreliable. You may hear a word twice.
+- **A voice can fail.** The player tries again, then pauses and says so. It does not jump over text in silence.
+- **Formulas are not read.**
+
+## Other tools
+
+If this one does not fit: [quarto_tts](https://github.com/nikitoshina/quarto_tts) records HTML pages with ElevenLabs; [quarto-tts](https://github.com/parmsam/quarto-tts) and [quarto-read-aloud](https://github.com/IndrajeetPatil/quarto-read-aloud) read RevealJS slides and speaker notes; [audio-slideshow](https://github.com/kapsner/audio-slideshow) plays your own voice over slides.
+
+## Contributing
+
+Problems and ideas are welcome in the [issues](https://github.com/mancano-tales/quarto-tts-reader/issues). To test a change:
 
 ```bash
-quarto render example.qmd --to html
+quarto render example.qmd --to html          # then listen to it
+npm --prefix tests ci && npm --prefix tests test
+npm --prefix tools/recorded-audio ci && npm --prefix tools/recorded-audio test
 ```
 
-`example.qmd` doubles as the test bench and the manual verification script — it
-walks through the failure modes that actually happened during development
-(markup destroyed by word-wrapping, epigraphs read twice, the line reflowing on
-every word, remote voices stalling).
+The first run of the browser tests needs `npx playwright install` inside `tests`. To use a browser you already have, set `BROWSER_CHANNEL` to `chrome` or `msedge`.
 
-## License
+The player is plain JavaScript, with nothing to build. To translate the buttons, copy the `en` block of `UI` in [`tts-reader.js`](_extensions/tts-reader/tts-reader.js).
 
-MIT — see [LICENSE](LICENSE).
+## Licence
+
+[MIT](LICENSE). The voices have [licences of their own](tools/recorded-audio/README.md#use-free-voices-on-your-own-computer).

@@ -15,7 +15,7 @@ const TIERS = [
 ];
 export function tierOf(voice) {
   const tier = TIERS.find(t => t.match.test(voice));
-  if (!tier) throw new Error(`voz sem cota gratuita conhecida: ${voice}`);
+  if (!tier) throw new Error(`no free quota known for the voice ${voice}`);
   return tier;
 }
 
@@ -33,7 +33,7 @@ export function billable(text, voice) {
   return split(text, voice).reduce((sum, piece) => sum + payload(piece, voice).replace(/<mark [^>]*>/g, '').length, 0);
 }
 
-// Cut at sentence ends when the request would be too large, and at spaces if one sentence alone is.
+// Cut at sentence ends when the request would be too large, at spaces if one sentence alone is, and anywhere if one word is.
 export function split(text, voice) {
   return cut(text, s => Buffer.byteLength(payload(s, voice)) <= MAX_BYTES);
 }
@@ -42,7 +42,7 @@ function cut(text, fits) {
   const out = [];
   let current = '';
   for (const sentence of text.match(/[^.!?]+[.!?]*\s*|[.!?]+\s*/g)) {
-    for (const piece of fits(sentence) ? [sentence] : sentence.match(/\S+\s*/g)) {
+    for (const piece of fits(sentence) ? [sentence] : sentence.match(/\S+\s*/g).flatMap(word => halve(word, fits))) {
       if (current && !fits(current + piece)) { out.push(current); current = ''; }
       current += piece;
     }
@@ -50,9 +50,16 @@ function cut(text, fits) {
   if (current) out.push(current);
   return out;
 }
+function halve(word, fits) {
+  const letters = [...word];   // whole characters, never half of a surrogate pair
+  if (fits(word) || letters.length < 2) return [word];
+  const half = letters.length >> 1;
+  return [letters.slice(0, half), letters.slice(half)].flatMap(part => halve(part.join(''), fits));
+}
 
-// Length of an MP3, frame by frame (MPEG-1/2/2.5 Layer III).
-export function mp3Seconds(buf) {
+// The sound frames of an MP3 (MPEG-1/2/2.5 Layer III). Tags are not frames, and the frame some encoders write first, with
+// the length of the file and no sound, is left out.
+function* frames(buf) {
   const RATES = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
   const KBPS = {
     3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
@@ -60,16 +67,29 @@ export function mp3Seconds(buf) {
   };
   let i = buf.toString('latin1', 0, 3) === 'ID3'
     ? 10 + ((buf[6] << 21) | (buf[7] << 14) | (buf[8] << 7) | buf[9]) : 0;
-  let seconds = 0;
+  let first = true;
   while (i + 4 <= buf.length) {
     const version = (buf[i + 1] >> 3) & 3, layer = (buf[i + 1] >> 1) & 3;
     const kbps = (KBPS[version === 3 ? 3 : 2])[buf[i + 2] >> 4], rate = RATES[version]?.[(buf[i + 2] >> 2) & 3];
     if (buf[i] !== 0xff || (buf[i + 1] & 0xe0) !== 0xe0 || layer !== 1 || !kbps || !rate) { i++; continue; }
     const samples = version === 3 ? 1152 : 576;
-    seconds += samples / rate;
-    i += Math.floor((samples / 8) * kbps * 1000 / rate) + ((buf[i + 2] >> 1) & 1);
+    const size = Math.floor((samples / 8) * kbps * 1000 / rate) + ((buf[i + 2] >> 1) & 1);
+    if (!first || !/Xing|Info|VBRI/.test(buf.toString('latin1', i + 4, i + 44))) yield { at: i, size, seconds: samples / rate };
+    first = false;
+    i += size;
   }
+}
+export function mp3Seconds(buf) {
+  let seconds = 0;
+  for (const frame of frames(buf)) seconds += frame.seconds;
   return seconds;
+}
+
+// Frames can be laid end to end, but not whole files: the length written at the top of the first would stand for all of
+// them, and a browser would seek to the wrong place.
+function joinMp3(parts) {
+  if (parts.length === 1) return parts[0];
+  return Buffer.concat(parts.flatMap(p => [...frames(p)].map(f => p.subarray(f.at, f.at + f.size))));
 }
 
 export function google(apiKey, fetchImpl = fetch) {
@@ -88,7 +108,7 @@ export function google(apiKey, fetchImpl = fetch) {
         }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw Object.assign(new Error(`Google TTS ${r.status}: ${j.error?.message || 'sem detalhe'}`), { status: r.status });
+      if (!r.ok) throw Object.assign(new Error(`Google TTS ${r.status}: ${j.error?.message || 'no detail'}`), { status: r.status });
       const audio = Buffer.from(j.audioContent, 'base64');
       const words = (j.timepoints || []).map(p => [Number(p.markName), p.timeSeconds]);
       return { audio, seconds: mp3Seconds(audio), words: marks && words.length ? words : null };
@@ -101,13 +121,13 @@ export function google(apiKey, fetchImpl = fetch) {
  * the rest, so `patience` is how many times a refused request waits and tries again.
  */
 export function azure(apiKey, region, { fetchImpl = fetch, patience = 0, wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
-  if (!/^[a-z0-9]+$/.test(region || '')) throw new Error('região do Azure inválida (ex.: brazilsouth)');
+  if (!/^[a-z0-9]+$/.test(region || '')) throw new Error('invalid Azure region (example: brazilsouth)');
   return {
     ext: 'mp3',
     label: 'Azure',
     voices: { pt: 'pt-BR-FranciscaNeural', en: 'en-US-AvaMultilingualNeural' },
     tierOf(voice) {
-      if (!/^[a-z]{2,3}-[A-Z]{2}-[A-Za-z]+Neural$/.test(voice)) throw new Error(`voz sem cota gratuita conhecida: ${voice}`);
+      if (!/^[a-z]{2,3}-[A-Z]{2}-[A-Za-z]+Neural$/.test(voice)) throw new Error(`no free quota known for the voice ${voice}`);
       return { name: 'azure-neural', free: 500_000 };
     },
     split: text => cut(text, s => s.length <= 3000),   // well under the 10 minutes of audio allowed per request
@@ -147,7 +167,7 @@ export function kokoro({ url = 'http://localhost:8880/v1', model = 'kokoro', api
     folder: `${safe}/`,
     voices: safe === 'kokoro' ? { pt: 'pf_dora', en: 'af_heart' } : {},
     tierOf(voice) {
-      if (!/^\w[\w-]*$/.test(voice)) throw new Error(`nome de voz inválido: ${voice}`);
+      if (!/^\w[\w-]*$/.test(voice)) throw new Error(`invalid voice name: ${voice}`);
       return { name: local ? 'local' : safe, free: local ? Infinity : 0 };
     },
     split: text => cut(text, s => s.length <= 600),   // a slow computer must answer within the 5 minutes Node waits
@@ -157,7 +177,7 @@ export function kokoro({ url = 'http://localhost:8880/v1', model = 'kokoro', api
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(apiKey && { Authorization: `Bearer ${apiKey}` }) },
         body: JSON.stringify({ model, input: text, voice, response_format: 'mp3' }),
-      }).catch(() => { throw Object.assign(new Error(`${label} não respondeu em ${url}; o servidor está ligado?`), { status: 0 }); });
+      }).catch(() => { throw Object.assign(new Error(`${label} did not answer at ${url}; is the server on?`), { status: 0 }); });
       return clip(r, label);
     },
   };
@@ -165,11 +185,11 @@ export function kokoro({ url = 'http://localhost:8880/v1', model = 'kokoro', api
 
 // The voices of local-voices.py: Piper and Kokoro behind one address, chosen by name.
 export function local(options = {}) {
-  return { ...kokoro({ ...options, model: 'local' }), label: 'Voz local', voices: { pt: 'faber', en: 'af_heart' } };
+  return { ...kokoro({ ...options, model: 'local' }), label: 'Local', voices: { pt: 'faber', en: 'af_heart' } };
 }
 
 async function clip(r, name) {
-  if (!r.ok) throw Object.assign(new Error(`${name} ${r.status}: ${(await r.text()).slice(0, 200) || 'sem detalhe'}`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(`${name} ${r.status}: ${(await r.text()).slice(0, 200) || 'no detail'}`), { status: r.status });
   const audio = Buffer.from(await r.arrayBuffer());
   return { audio, seconds: mp3Seconds(audio), words: null };
 }
@@ -186,7 +206,7 @@ export async function record(provider, text, voice, onSent = () => {}) {
   for (const piece of (provider.split || split)(text, voice)) {
     const clip = await provider.synth(piece, voice);
     await onSent((provider.billable || billable)(piece, voice));
-    if (!(clip.seconds > 0)) throw new Error('o provedor devolveu áudio vazio');
+    if (!(clip.seconds > 0)) throw new Error('the service returned empty audio');
     joins.push([at, round(seconds)]);
     if (clip.words) for (const [c, s] of clip.words) words.push([at + c, round(seconds + s)]);
     else measured = false;
@@ -194,9 +214,9 @@ export async function record(provider, text, voice, onSent = () => {}) {
     seconds += clip.seconds;
     at += piece.length;
   }
-  // MP3 frames can be laid end to end; WAV files (the simulation) need a single header.
+  // WAV is the simulation.
   return {
-    audio: provider.ext === 'wav' ? joinWav(audio) : Buffer.concat(audio),
+    audio: (provider.ext === 'wav' ? joinWav : joinMp3)(audio),
     entry: { d: round(seconds), t: measured ? words : joins, ...(measured && { w: 1 }) },
   };
 }
