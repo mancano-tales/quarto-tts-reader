@@ -1,93 +1,174 @@
-# Voz gravada para o tts-reader
+# Add a premium voice to your site
 
-O player lê com a voz do navegador. Com isto, ele passa a tocar também um áudio de alta qualidade, feito uma vez por parágrafo com o Google Cloud Text-to-Speech e guardado. O parágrafo sem gravação, ou editado depois dela, continua com a voz do navegador.
+Out of the box, tts-reader speaks with whatever voice your reader's browser has. This guide replaces it with a Google Cloud voice, using your own key. You record each paragraph once; visitors play the recording. Anything you have not recorded, or have edited since, still plays with the browser voice.
 
-Há dois caminhos, que podem conviver:
+**Cost.** Google gives 1 million characters a month free for its Chirp 3 HD voices, roughly 18 hours of speech, then charges US$30 per million ([prices](https://cloud.google.com/text-to-speech/pricing), read on 2026-12-27). You need billing turned on even to use the free part. The tool stops by itself at 450,000 characters a month, but it cannot see other uses of the same Google project.
 
-| | Página fechada (recomendado para uso próprio) | Página pública |
+**Privacy.** The text you record is sent to Google. Your key never reaches the page, and visitors can never spend your quota.
+
+**Languages.** Portuguese and English, detected paragraph by paragraph. Text in any other language stays with the browser voice.
+
+**Which setup?**
+
+- Public site: follow the steps below. You record on your computer, before publishing.
+- Private site behind a login: paragraphs can be recorded the first time someone plays them. See [Private sites](#private-sites-record-on-demand).
+
+## Before you start
+
+- A Quarto website that already uses tts-reader 2.5.1 or later ([how to install](../../README.md)).
+- [Node.js](https://nodejs.org/) 24.15 or later.
+- [Git](https://git-scm.com/).
+- For step 3 onwards, a Google account with a payment method.
+
+`quarto add` installs only the player; the recording tool is a separate download. Open a terminal in the folder that **contains** your site's folder, not inside the site, and run this once:
+
+```bash
+git clone https://github.com/mancano-tales/quarto-tts-reader
+npm --prefix quarto-tts-reader/tools/recorded-audio ci
+```
+
+The two folders should now be side by side:
+
+```text
+parent-folder/
+├── your-site/
+└── quarto-tts-reader/
+```
+
+## 1. Tell the site where the recordings are
+
+In your site's `_quarto.yml`, add the `resources` lines inside the `project` section you already have, and `tts-reader-audio` at the left margin. Do not create a second `project` section:
+
+```yaml
+project:
+  type: website
+  resources:
+    - "audio/**"            # publishes the recordings
+    - "!audio/state.json"   # keeps the tool's own record out of the site
+
+tts-reader-audio: audio/
+```
+
+The `audio` folder does not exist yet; the tool creates it in step 4. Open a terminal **inside** your site's folder and run `quarto render`, so the pages know where to look for it.
+
+## 2. Check the cost, without sending anything
+
+You need no key and no Google account for this step. In the same terminal, list the pages you want to record. Replace the two in the example with your own; if your site renders to another folder, such as `docs`, use it instead of `_site`:
+
+```bash
+node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html _site/posts/one.html --out audio
+```
+
+The tool's messages are in Portuguese. This one means that 121 characters would be sent, none has been used this month, and the limit is 450,000:
+
+```text
+chirp3-hd: 121 a enviar + 0 já usados no mês, teto 450000
+```
+
+To rehearse everything with beeps instead of a voice, and no key, add `--mock --send`, run `quarto render` and preview the site with `quarto preview`. Do not publish the beeps: record with the real voice first (step 4).
+
+## 3. Get a Google key
+
+In the [Google Cloud console](https://console.cloud.google.com/):
+
+1. Create a project and turn on billing.
+2. Enable the **Cloud Text-to-Speech API**.
+3. Under *APIs & Services > Credentials*, create an API key and restrict it to that API.
+4. Under *Billing > Budgets & alerts*, create an alert. It warns you; it does not stop the spending.
+
+Treat the key like a password: keep it out of your site's files and out of git.
+
+## 4. Record
+
+Load the key, then record **in the same terminal window**. The key is forgotten when you close it. Each command below waits for you to paste the key and press Enter, so the key stays out of your command history.
+
+Windows (PowerShell). The key shows on the screen, so do not do this while sharing your screen:
+
+```powershell
+$env:GOOGLE_TTS_API_KEY = Read-Host "Google key"
+```
+
+macOS or Linux. Nothing appears while you paste; that is normal:
+
+```bash
+read -rs GOOGLE_TTS_API_KEY && export GOOGLE_TTS_API_KEY
+```
+
+Now repeat the command from step 2 with `--send` at the end:
+
+```bash
+node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html _site/posts/one.html --out audio --send
+```
+
+## 5. Publish
+
+Run `quarto render` again, so the recordings are copied into the site. Open a page, press play, and publish as usual.
+
+Do not delete `audio/state.json`: the rule in step 1 only keeps it off the published site. It remembers what you have already recorded, so you never pay twice for the same paragraph. After editing a page, render, record and render again: only the changed paragraphs are sent.
+
+## Choose another voice
+
+Pick a full voice name, such as `en-US-Neural2-F`, from [Google's voice list](https://cloud.google.com/text-to-speech/docs/list-voices-and-types). Pass it with `--en` for English or `--pt` for Portuguese, and add `--send` when you are ready to record:
+
+```bash
+node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html --out audio --en en-US-Neural2-F
+```
+
+| Voice family | Free characters per month | Highlighting |
 |---|---|---|
-| Quando grava | Na primeira vez que alguém ouve o parágrafo | Antes de publicar, com `generate.mjs` |
-| Quem gasta a cota | Só quem passou pelo login | Só o autor; visitante nunca aciona o Google |
-| Onde fica a chave | Segredo do Worker | Cofre do Windows |
-| Onde fica o áudio | Bucket R2 privado | Bucket R2 público, ou uma pasta do site |
+| `Chirp3-HD` (default) | 1 million | by sentence, estimated |
+| `Neural2` | 1 million | word by word |
+| `Wavenet` | 4 million | word by word |
 
-**Visitante nunca gasta a cota.** São três travas independentes, todas com teste:
+Google is the only service supported today.
 
-1. **Servidor**: `makeAudio` responde 403, sem tocar no bucket nem no Google, se o Worker não lhe entregar `user`, o e-mail de um login verificado. Recusa também pedido vindo de outra origem.
-2. **Player**: só pede gravação a um endereço da própria origem da página. Numa página pública com `tts-reader-audio`, o parágrafo sem gravação vai para a voz do navegador.
-3. **Chave**: existe só no Worker e no cofre do Windows. Não há como chamar o Google a partir da página.
+## If something goes wrong
 
-Ainda assim, não ponha `tts-reader-live` em site público: não serviria para nada.
+| What you see | What to do |
+|---|---|
+| `sem <meta name="tts-reader-audio">` | The page was rendered before step 1. Render it again. |
+| `falta GOOGLE_TTS_API_KEY` | The key is not loaded in this terminal window. Repeat step 4. |
+| `passaria do teto mensal` | The recording would pass the monthly limit; nothing was sent. Record fewer pages, or raise the limit with `--max-chars`, knowing that Google may charge you. |
+| `falhou …: Google TTS 403` | Check that billing and the API are on, and that the key is restricted to the right API. |
+| The page plays the browser voice | Run `quarto render` after recording. If the reader changed the listening options in the ⚙ menu, the browser voice is expected. |
 
-## A chave (só o autor)
+## Storing the audio elsewhere
 
-1. No [console do Google Cloud](https://console.cloud.google.com/), escolha o projeto, ative a **cobrança** e a **Cloud Text-to-Speech API**. A cota grátis exige cobrança ativa; crie também um alerta de orçamento. O alerta avisa, mas não interrompe o uso.
-2. Em *APIs e serviços > Credenciais*, crie uma chave de API e **restrinja-a** à Cloud Text-to-Speech API.
-3. Guarde a chave, sem colá-la em conversa nem arquivo:
-   - Worker: `npx wrangler secret put GOOGLE_TTS_API_KEY`
-   - Computador (cofre do Windows): `python -m keyring set tts-reader google`
+If the recordings live on another domain, upload everything in `audio` except `state.json`, set `tts-reader-audio` to that address and allow `GET` requests from your site (CORS).
 
-## Página fechada: Worker
+## Private sites: record on demand
 
-`worker-route.mjs` traz `makeAudio` (grava sob demanda) e `serveAudio` (entrega o áudio, com `Range`, que o Safari exige). As duas ficam fechadas até receberem `user`, que o Worker tira do login verificado do Cloudflare Access (nunca de um cabeçalho ou cookie lido sem conferir). É preciso:
+This path is for developers. It needs a Cloudflare Worker, a login checked by Cloudflare Access and a private R2 bucket. Never use it on a public site: without a verified login the server answers 403, by design.
 
-- um bucket R2 privado ligado ao Worker como `AUDIO`;
+`worker-route.mjs` exports two functions: `makeAudio` records a paragraph on demand and `serveAudio` plays it back. The comment at the top of the file shows the lines to add to your Worker. You also need:
+
+- the private R2 bucket bound to the Worker as `AUDIO`;
 - `"compatibility_flags": ["nodejs_compat"]`;
-- as linhas do comentário no topo do arquivo, com `await` na conferência do login.
+- the key stored as a secret: `npx wrangler secret put GOOGLE_TTS_API_KEY`;
+- `user` taken from the login your Worker has **verified**, never from a header or cookie read as is.
 
-Na página Quarto:
+In the page:
 
 ```yaml
 tts-reader-audio: /audio/
 tts-reader-live: /api/tts
-tts-reader-voices: "Kore (feminina), Charon (masculina)"   # opcional: vozes no menu do player
+tts-reader-voices: "Kore (female), Charon (male)"   # optional: voices offered in the player
 ```
 
-As vozes aceitas são as de `CHOICES`, em `providers.mjs`. Cada voz grava e conta em separado.
+The voices on offer are those in `CHOICES`, in `providers.mjs`, and each one is recorded and counted separately. While playing, the player prepares the next two minutes, about 1,800 characters, so a phone can go on with its screen locked.
 
-O player prepara os próximos 2 minutos enquanto toca, para o celular continuar com a tela bloqueada. Quem para no meio terá gastado a cota desse trecho, cerca de 1.800 caracteres; ele fica guardado para a próxima vez.
+To delete old audio automatically (it is recorded again when someone plays it):
 
-Para o espaço não crescer sem fim, apague os áudios antigos do bucket por regra: `npx wrangler r2 bucket lifecycle add <bucket> delete-old-audio live/ --expire-days 365`. O que for apagado é gravado de novo quando alguém ouvir.
+```bash
+npx wrangler r2 bucket lifecycle add <bucket> delete-old-audio live/ --expire-days 365
+```
 
-Numa página que não é Quarto, carregue `tts-reader.js` e `tts-reader.css` e ponha no `<head>`:
+On a page not made with Quarto, load `tts-reader.js` and `tts-reader.css`, keep the text inside `<main>`, and add this to `<head>`:
 
 ```html
 <meta name="tts-reader-audio" content="/audio/" data-live="/api/tts">
 ```
 
-O texto lido precisa estar dentro de `<main>`.
+## For contributors
 
-## Página pública: gravar ao publicar
-
-```yaml
-tts-reader-audio: https://audio.exemplo.org/   # ou uma pasta do site, como audio/
-```
-
-```powershell
-npm --prefix tools/recorded-audio ci
-node tools/recorded-audio/generate.mjs docs/posts/Texto.html --out audio            # só conta, não envia nada
-$env:GOOGLE_TTS_API_KEY = python -m keyring get tts-reader google
-node tools/recorded-audio/generate.mjs docs/posts/Texto.html --out audio --send     # grava
-```
-
-Depois envie a pasta `audio` para o endereço configurado, menos o `state.json`. Guarde esse arquivo: é ele que evita gravar e contar duas vezes. Num endereço de outro domínio, libere CORS (`GET`) para o site. `--mock` gera bipes no lugar da voz, para testar sem chave.
-
-## O que é gravado
-
-O texto da [versão para ouvir](../../README.md#the-listening-version), não o da tela: sem páginas, citações, URLs e BibTeX, e com as tabelas em frases. O gerador e o Worker recebem do próprio player esse texto pronto. Quem muda as opções do menu ⚙ ouve gravações diferentes; em página pública, a voz do navegador.
-
-## Vozes
-
-`--pt` e `--en` trocam a voz; `DEFAULT_VOICES` faz o mesmo no Worker. A língua é identificada parágrafo a parágrafo.
-
-| Família | Grátis por mês | Destaque |
-|---|---|---|
-| `pt-BR-Chirp3-HD-*` (padrão) | 1 milhão de caracteres | frase, estimada |
-| `pt-BR-Neural2-*` | 1 milhão | palavra, medida pelo Google |
-| `pt-BR-Wavenet-*` | 4 milhões | palavra, medida pelo Google |
-
-Cotas lidas em 2026-12-24 na [página de preços](https://cloud.google.com/text-to-speech/pricing). Cada caminho para em 45% da cota, porque os dois contam em separado; quem usa só um pode subir o limite (`--max-chars`, ou `limit` em `makeAudio`). Nenhum dos dois enxerga outros usos do mesmo projeto do Google.
-
-## Testes
-
-`npm --prefix tools/recorded-audio test`
+The recorded text is the [listening version](../../README.md#the-listening-version) of the page, produced by the player itself: no citations, page numbers, URLs or BibTeX, and tables read as sentences. Run the tests with `npm --prefix tools/recorded-audio test`.
