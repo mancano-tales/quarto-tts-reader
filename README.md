@@ -2,6 +2,8 @@
 
 A read-aloud player for Quarto HTML documents. Click any word and it reads from there, lighting each word as it is spoken.
 
+**[Try it on the project's page](https://tales.mancano.org/quarto-tts-reader/)**, which reads itself, or on the [example document](https://tales.mancano.org/quarto-tts-reader/example.html).
+
 ![A Quarto page being read: the current word is highlighted in orange and its sentence in a paler tone, with the player bar at the bottom](site/assets/player.png)
 
 - **No account and no key.** It speaks with the voice that each reader's browser already has.
@@ -110,7 +112,7 @@ The shortcuts use `Alt` because screen readers take single letters for themselve
 | Cost | Nothing | Free up to a monthly limit | Nothing |
 | Languages | Those of the browser | Portuguese and English | Portuguese and English |
 | Highlights | Each word, when the voice reports it; otherwise the paragraph | The sentence; each word with some Google voices | The sentence |
-| Phone with the screen locked | Stops | Made to go on | Made to go on |
+| Phone with the screen locked | Stops | Designed to keep playing | Designed to keep playing |
 
 The player picks the best browser voice for the language of the text. Microsoft Edge has the most natural ones, called "Natural".
 

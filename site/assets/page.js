@@ -3,9 +3,8 @@
   var $ = function (s) { return document.querySelector(s); };
   var all = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
-  // The headline plays itself once; the first click or key ends it, so that it is never taken for the real highlight.
+  // One word of the headline is lit to show where to click; the first click or key ends it, so that it is never taken for the real highlight.
   var title = $('h1');
-  all('h1 > span').forEach(function (word, i) { word.style.setProperty('--i', i); });
   title.classList.add('preview');
   ['pointerdown', 'keydown'].forEach(function (type) {
     addEventListener(type, function () { title.classList.remove('preview'); }, { once: true });
