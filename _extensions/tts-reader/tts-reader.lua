@@ -54,9 +54,13 @@ local function announce_audio(meta)
   local page = root and pandoc.path.make_relative(input, root) or pandoc.path.filename(input)
   page = pandoc.path.split_extension(page):gsub('\\', '/')
 
-  -- A relative address counts from the site root, not from the page.
-  if not base:match('^%a[%w+.-]*:') and base:sub(1, 1) ~= '/' then
-    base = ((quarto.project and quarto.project.offset) or '.') .. '/' .. base
+  -- A relative address counts from the site root, not from the page. Once the
+  -- folder exists, Quarto itself rewrites the "audio/" of _quarto.yml relative to
+  -- the page ("../audio/"): adding the offset again would point outside the site.
+  local offset = (quarto.project and quarto.project.offset) or '.'
+  local resolved = offset ~= '.' and base:sub(1, #offset + 1) == offset .. '/'
+  if not base:match('^%a[%w+.-]*:') and base:sub(1, 1) ~= '/' and not resolved then
+    base = offset .. '/' .. base
   end
 
   local live = meta['tts-reader-live'] and pandoc.utils.stringify(meta['tts-reader-live']) or ''
@@ -75,7 +79,7 @@ function Pandoc(doc)
 
   quarto.doc.add_html_dependency({
     name = 'tts-reader',
-    version = '2.5.0',
+    version = '2.5.1',
     scripts = { { path = 'tts-reader.js', attribs = { defer = 'true' } } },
     stylesheets = { 'tts-reader.css' }
   })
