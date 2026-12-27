@@ -1,0 +1,73 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    name: Quarto render, on and off
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: quarto-dev/quarto-actions/setup@v2
+      - name: The player loads by default, and the switch removes it
+        run: |
+          node --check _extensions/tts-reader/tts-reader.js
+          count() { grep -c '<script[^>]*tts-reader\|<link[^>]*tts-reader' "$1" || true; }
+          if sed -n '/^---$/,/^---$/p' example.qmd | grep -q 'tts-reader-enabled'; then
+            echo "::error::example.qmd must not set tts-reader-enabled: it would hide a broken default"; exit 1
+          fi
+          quarto render example.qmd --to html
+          test "$(count example.html)" = 2
+          quarto render example.qmd --to html -M tts-reader-enabled=false
+          test "$(count example.html)" = 0
+          printf -- '---\ntitle: Slides\nformat: revealjs\nfilters: [tts-reader]\n---\n\n## One\n\nText.\n' > slides.qmd
+          quarto render slides.qmd
+          test "$(grep -c tts-reader slides.html || true)" = 0
+      - name: One version number
+        run: |
+          version=$(sed -n 's/^version: *//p' _extensions/tts-reader/_extension.yml)
+          grep -q "version = '$version'" _extensions/tts-reader/tts-reader.lua
+
+  recorded-audio:
+    name: Recorded audio
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci && npm test
+        working-directory: tools/recorded-audio
+      - run: python3 -m unittest discover -s tools/recorded-audio
+
+  browsers:
+    name: ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit, iphone, android]
+        include:
+          - { browser: iphone, engine: webkit }
+          - { browser: android, engine: chromium }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: tests
+      - run: npx playwright install --with-deps ${{ matrix.engine || matrix.browser }}
+        working-directory: tests
+      - run: npx playwright test --project=${{ matrix.browser }}
+        working-directory: tests
