@@ -27,3 +27,4 @@ desktop.ini
 __pycache__/
 /tests/node_modules/
 /tests/test-results/
+/_site/

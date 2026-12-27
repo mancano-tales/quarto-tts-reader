@@ -1,153 +1,103 @@
 ---
-title: "tts-reader — example"
-format: html
+title: "tts-reader: an example you can listen to"
+format:
+  html:
+    toc: true
 filters:
   - tts-reader
 ---
 
-<!-- NÃO acrescente `tts-reader-enabled: true` aqui. Desde a v2.0.0 o default é
-     `true`, e declarar a flag no documento faz o teste de render mascarar o
-     próprio default que ele deveria provar: o grep daria 2 mesmo se o Lua
-     tivesse voltado a `false`. Sem a flag, os dois renders da § "Verificação
-     obrigatória" do CLAUDE.md testam o que dizem testar. -->
+<!-- Do NOT set `tts-reader-enabled` here. The player is on by default, and the check in AGENTS.md and in
+     .github/workflows/tests.yml renders this file to prove it: with the flag in the document, that check would
+     pass even with a broken default. -->
 
+This page is a normal Quarto document with the `tts-reader` filter. Press **Play** in the bar at the bottom, or click any word. Each section says what you should hear and see, so the page also serves to test a new version by ear, which no program can do.
 
-## What to check here
+## Start anywhere
 
-This document exists to verify the extension in isolation, before it is ever
-pointed at real work. Render it with `quarto render example/example.qmd` and
-open the result in a browser that has decent voices — Microsoft Edge is the
-usual choice.
+Click any word in this sentence and the voice starts at that word, not at the top of the paragraph. Press Pause and then Resume: it goes on near where it stopped. Change the speed or the voice in the middle of a sentence, and it keeps its place.
 
-A paragraph with an [external link](https://quarto.org) and some *emphasis*
-inside it. Both must survive: the link has to remain clickable and navigate
-normally, and clicking it must **not** start the reader. The emphasis has to
-stay italic. If either breaks, the word-wrapping traversal is destroying markup
-instead of preserving it, which is the single most damaging failure this
-extension can have.
+While it reads, the text must not move. If a line jumps when a word lights up, that is a bug.
 
-A second paragraph, so that continuous reading has somewhere to go. When the
-first block finishes, the reader should move here on its own, scroll this block
-into view, and carry on without a gap. It should never read the same block
-twice, and never skip one.
+Reload the page. The button now says Resume, and the reading goes on from the same paragraph. Stop makes it start from the top again.
 
-> An epigraph, which Quarto renders as a blockquote wrapping a paragraph.
-> This is the trap case: a naive selector matches both the blockquote and the
-> paragraph inside it, so the passage gets read aloud twice in a row. It must
-> be read exactly once.
+## The page stays as it was
 
-### Nested blocks
+A paragraph with a [link](https://quarto.org) and some *emphasis*. The link still opens and does not start the voice; the emphasis stays in italics. With the keyboard, `Enter` on the link opens it too.
 
-- A list item whose own text must be read, followed by children:
-    - first child item
-    - second child item
-- A second top-level item.
+> An epigraph, which Quarto writes as a paragraph inside a quotation. It is read once, not twice.
 
-The trap here is the mirror image of the epigraph above. Discarding every
-element that contains another block reads the epigraph correctly but silently
-loses the parent item's own text — "A list item whose own text must be read"
-would belong to no block at all, never spoken and not clickable. Reading every
-matching element instead duplicates the epigraph. Both have to be right at
-once: the parent item is read, its children are read after it, and nothing is
-read twice.
+- This item has a list inside it.
+    - The words of the inner list light up only when they are read.
+    - Every item is read once, in order.
+- And this is the last item of the outer list.
 
-### Clicking into the middle
+The number of a footnote is not heard in the middle of the sentence.[^1]
 
-Click any word in this sentence and the reader must start from that exact word,
-not from the top of the paragraph. Then press Pause and Resume: it should pick
-up near where it stopped, rather than restarting the block. Change the speed
-mid-sentence and it should keep its place too.
+[^1]: The note itself is read at the end of the page, unless you turn footnotes off in the ⚙ menu.
 
-Watch the text while it reads. Nothing may shift or jump as words light up — if
-the line reflows on every word, a highlight style is changing a word's box and
-the layout rule at the top of `tts-reader.css` has been violated.
+## Made for the ear
 
-A block with a footnote reference[^1]. The marker is excluded from the spoken
-text, so you should not hear a stray number read out mid-sentence.
+What only the eye needs is left out. Here the citation is not heard (Silva & Souza, 2019, pp. 12–14), nor the address of the data (https://example.org/data.csv). But when Silva and Souza (2019) argue something, they are heard, because the sentence needs them.
 
-[^1]: The footnote body itself is an ordinary block and may be read when the
-reader reaches it.
+The author can also write what should be heard. The rate fell by [7.3 p.p.]{tts="seven point three percentage points"} in two years.
 
-### Voices without word boundaries
+::: {.tts-skip}
+This paragraph is seen and not heard. It is inside a `.tts-skip` block.
+:::
 
-Select a Microsoft "Natural" or "Online" voice. Those stream from the network
-and frequently never report word boundaries, so per-word highlighting is simply
-unavailable with them. The expected behaviour is not silence and not a frozen
-interface: after about 800ms the whole block should shade instead, and reading
-should continue normally. Verify that it does, and that reading does not stall,
-loop on one block, or skip ahead.
+A table is read row by row, as sentences, with the names of the columns.
 
-### Operação por teclado (v2.1.0)
+| City     | Enrolment | Main change                                     |
+|----------|-----------|-------------------------------------------------|
+| Diadema  | 1,204     | Two schools passed from the state to the city   |
+| Santos   | 987       | Evening classes moved to the city centre        |
 
-Nada aqui exige mouse. Com a página recém-carregada, pressione `Tab` até o foco
-entrar no corpo do texto: deve aparecer **um** anel de foco em torno de um
-parágrafo — o cursor de leitura. Confira que ele é **uma** parada de Tab e não
-uma por parágrafo (pressionar `Tab` de novo tem de sair da prosa, seguindo a
-ordem do documento: o próximo link, nota ou botão que vier depois; a barra de
-controles fica no fim do `<body>`, então ela é a última parada, não a próxima).
+: Made-up numbers, to show how a table sounds {#tbl-example}
 
-Com o cursor focado, `↓` e `↑` movem entre parágrafos. Confira que a página
-**não** rola duas vezes por tecla — o bloco entra em vista e nada mais. Pressione
-`Enter`: a leitura tem de começar naquele parágrafo, não no topo do documento.
+In the ⚙ menu, turn off “Adapt for listening” and play this section again: now everything is read as it is printed.
 
-Depois teste os atalhos com o foco em qualquer lugar fora dos seletores da
-barra:
+## Text that is folded away
 
-- `Alt+P` alterna play/pause.
-- `Alt+Shift+→` e `Alt+Shift+←` avançam e voltam um bloco. **Confira que a
-  página não navega para trás no histórico** — é por isso que o atalho não é
-  `Alt+←`, que é o Voltar do navegador.
-- `Alt+.` para a leitura e limpa os grifos.
-- `Alt+↑` e `Alt+↓` mudam a velocidade sem perder o lugar.
-- Com o menu ⚙ aberto, `Esc` fecha e o foco volta para o botão ⚙ — confira que
-  o foco volta mesmo, e não para o topo da página.
+::: {.callout-note collapse="true"}
+## A folded note
+When the reading arrives here, the note opens by itself.
+:::
 
-Por fim, clique numa palavra no meio do documento, pressione `Alt+P` para pausar
-e então `Tab` até a prosa: o cursor de leitura tem de estar no parágrafo que
-estava sendo lido, não no primeiro do documento.
+::: {.panel-tabset}
+### First tab
+The text of the first tab is read.
 
-### Persistência, filtro de idioma e clique (v2.2.0)
+### Second tab
+Then the second tab opens, and its text is read too.
+:::
 
-**Persistência.** Escolha uma voz e mude a velocidade para 1.25×. Pressione F5.
-As duas escolhas têm de voltar como estavam — antes da v2.2.0 nenhuma das duas
-sobrevivia ao recarregamento, o que com `quarto preview` significava reescolher
-a cada vez que o arquivo era salvo.
+## With the keyboard
 
-**Filtro de idioma.** O seletor `Lang` deve trazer `Todos` mais uma entrada por
-idioma que o navegador tem voz. Como este documento não declara `lang:`, o
-Quarto emite `lang="en"`: se houver vozes em inglês o filtro deve abrir em `en`,
-e o `Todos` tem de continuar acessível para chegar às vozes em português.
-Escolha `pt` e confira que aparecem tanto `pt-BR` quanto `pt-PT`, se você tiver
-as duas — o agrupamento é pela subtag primária, de propósito.
+| Key | What it does |
+|---|---|
+| `Tab`, into the text | One stop for the whole text: the reading cursor |
+| `↑` and `↓` | Move the cursor from paragraph to paragraph |
+| `Enter` | Read from there |
+| `Alt` + `P` | Play or pause |
+| `Alt` + `Shift` + `←` or `→` | Previous or next paragraph |
+| `Alt` + `.` | Stop |
+| `Alt` + `↑` or `↓` | Faster or slower |
 
-**O filtro não pode interromper a leitura.** Comece a ler com uma voz em
-português e então mude o filtro para `en`. A fala **tem** de continuar, e a voz
-ativa tem de permanecer visível no seletor de vozes mesmo estando fora do
-filtro. Só ao escolher outra voz a leitura reinicia do ponto atual.
+`Alt` + `Shift` + `←` must not take you to the previous page of the browser.
 
-**Clique on/off.** No menu ⚙, desmarque "Iniciar a leitura ao clicar numa
-palavra". O cursor de mãozinha sobre o texto tem de sumir. Dê um duplo-clique
-numa palavra: ela deve ser selecionada sem que a leitura comece. Confira que o
-teclado continua funcionando com o clique desligado (`Tab` até a prosa, `Enter`).
-Remarque a opção e o clique volta a ler.
+## When the voice cannot do it
 
-### Visual (v2.3.0)
+Voices marked “online” run on the servers of the company that makes them. Some do not report the words as they say them. Then the whole paragraph is shaded, instead of each word, and the reading goes on.
 
-A barra deve estar em preto quente com uma régua terracota de 3px no topo, sem
-vidro fosco, e ter **deslizado** de baixo para cima ao carregar a página — se
-ela simplesmente apareceu, o disparo no `requestAnimationFrame` falhou.
+If a voice stops answering, the reading pauses where it is and a notice says so. It never jumps over text in silence.
 
-Rótulos e contador em mono, caixa alta e espaçados; um único botão preenchido, o
-de play. Com a leitura em curso, o ponto à esquerda pulsa; ao pausar, ele para.
+Do not want the player? Close it with ×. It stays closed on this site, and the round button in the corner brings it back.
 
-**Links dentro do realce.** Leia um trecho com citação. A palavra acesa fica em
-terracota com texto escuro, e um link dentro dela tem de continuar **visivelmente
-um link** — azul escuro e sublinhado, não texto comum. Foi o defeito que quase
-entrou: azul claro sobre terracota dá 1,9:1 e some.
+## Without the player
 
-**Tema escuro.** Alterne o tema do Quarto. A barra acompanha, mas os realces de
-palavra e frase têm de continuar **idênticos** — fundo claro e quente com texto
-escuro. Se eles inverterem para fundo escuro, é a regressão da v1.1.0 de volta.
+Render the same file with the switch off, and the page has no trace of it:
 
-**Movimento reduzido.** Ligue "reduzir movimento" no sistema e recarregue: a
-barra tem de estar lá sem deslizar, e o ponto tem de marcar o estado sem pulsar.
+```bash
+quarto render example.qmd --to html -M tts-reader-enabled=false
+```

@@ -1,0 +1,34 @@
+name: Public page
+
+# Publishes site/ on GitHub Pages. Does nothing until Pages is turned on in the repository's settings
+# (Settings > Pages > Source: GitHub Actions); then run it by hand once, and it follows main by itself.
+on:
+  push:
+    branches: [main]
+    paths: [site/**, _extensions/**, example.qmd, .github/workflows/site.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  publish:
+    if: github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: quarto-dev/quarto-actions/setup@v2
+      - run: bash site/build.sh
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5

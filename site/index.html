@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tts-reader: a read-aloud player for Quarto</title>
+<meta name="description" content="A Quarto extension that reads HTML documents aloud. Click any word to start there. Browser voices, your own Google or Azure key, or free voices on your computer.">
+<meta property="og:title" content="tts-reader: a read-aloud player for Quarto">
+<meta property="og:description" content="Click any word and it reads from there. Free, MIT licence, no account.">
+<meta property="og:image" content="https://tales.mancano.org/quarto-tts-reader/assets/player.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%231F1B17'/%3E%3Cpath d='M11 8l14 8-14 8z' fill='%23E0895A'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="tts-reader/tts-reader.css">
+<link rel="stylesheet" href="assets/page.css">
+<script src="tts-reader/tts-reader.js" defer></script>
+<script src="assets/page.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="name" href="#start">tts-reader</a>
+  <nav aria-label="Page">
+    <a href="#install">Install</a>
+    <a href="#voices">Voices</a>
+    <a href="#record">Set up a voice</a>
+    <a href="example.html">Example</a>
+    <a href="https://github.com/mancano-tales/quarto-tts-reader">GitHub</a>
+  </nav>
+</header>
+
+<main id="start">
+  <section class="hero">
+    <h1><span>Click</span> <span>any</span> <span>word.</span> <span>It</span> <span>reads</span> <span>from</span> <span>there.</span></h1>
+    <div class="hero-below">
+      <p>For authors who proofread by ear, and for readers who have dyslexia, tired eyes or a second language, or who would simply rather listen.</p>
+      <div>
+        <p>tts-reader puts a read-aloud player on the pages you make with <a href="https://quarto.org">Quarto</a>. It lights each word as it is spoken, leaves out what only the eye needs, and speaks with the voice that each reader’s browser already has.</p>
+        <p class="actions tts-skip"><button id="read" class="primary" type="button">Read this page to me</button> <a href="#install">Add it to your site</a></p>
+        <p id="mute" class="tts-skip" hidden>This browser has no voice of its own, so the player stays away. The <a href="#samples">recorded voices</a> below work everywhere.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="split">
+    <div>
+      <h2>Two steps, no account</h2>
+      <p>Run this in your project’s folder, then name the filter in the document or in <code>_quarto.yml</code>. Your text is not changed: the extension only adds the player to the page.</p>
+      <p>To publish a version without it, add <code>-M tts-reader-enabled=false</code> to the render command.</p>
+    </div>
+    <div class="steps">
+      <pre><code>quarto add mancano-tales/quarto-tts-reader</code></pre>
+      <pre><code>title: "My chapter"
+format: html
+filters:
+  - tts-reader</code></pre>
+    </div>
+  </section>
+
+  <section id="ear">
+    <h2>A page is not a script</h2>
+    <p class="lead">Read a page aloud exactly as it is printed and you drown in years, page numbers and web addresses. The player says what the sentence says. In grey, what it leaves out:</p>
+    <ul class="galley">
+      <li>School choice widened the gap <i>(Silva &amp; Souza, 2019, pp. 12–14)</i>.</li>
+      <li>Silva and Souza (2019) argue that school choice widened the gap.</li>
+      <li>The full series is available for download <i>(https://example.org/data/series-1991-2022.csv)</i>.</li>
+      <li>The rate fell by <b data-tts="seven point three percentage points">7.3 p.p.</b> in two years.</li>
+    </ul>
+    <div class="split under">
+      <p>The second line is read in full, because there the authors are the subject of the sentence. In the last one the author wrote what should be heard. Tables are read as sentences, with the column names. All of it can be turned off in the ⚙ menu.</p>
+      <pre><code>The rate fell by [7.3 p.p.]{tts="seven
+point three percentage points"}.
+
+::: {.tts-skip}
+Seen, not heard.
+:::</code></pre>
+    </div>
+  </section>
+
+  <section id="voices">
+    <h2>Three kinds of voice</h2>
+    <p class="lead">Start with the first, which is already there. Record a better one when a page deserves it: you record each paragraph once, and every visitor hears the file.</p>
+    <div class="kinds">
+      <article>
+        <h3>The browser’s own</h3>
+        <p>Nothing to set up. Microsoft Edge has the best ones.</p>
+        <dl>
+          <div><dt>Costs</dt><dd>Nothing.</dd></div>
+          <div><dt>Lights up</dt><dd>Each word, when the voice reports it. Otherwise the whole paragraph.</dd></div>
+          <div><dt>Your text goes</dt><dd>Nowhere with a voice on the device. Voices marked “online” send it to the company that makes them, and the reader can leave them out.</dd></div>
+          <div><dt>Phone locked</dt><dd>Stops.</dd></div>
+        </dl>
+      </article>
+      <article>
+        <h3>Google or Azure, with your key</h3>
+        <p>Usually the most natural. You record on your computer; the key never reaches the page, and visitors cannot spend it.</p>
+        <dl>
+          <div><dt>Costs</dt><dd>Free up to 1 million characters a month at Google and 500,000 at Azure. The tool stops by itself before half of that.</dd></div>
+          <div><dt>Lights up</dt><dd>Each sentence. Each word with some Google voices.</dd></div>
+          <div><dt>Your text goes</dt><dd>To Google or Microsoft, once, when you record it.</dd></div>
+          <div><dt>Phone locked</dt><dd>Made to go on, with controls on the lock screen.</dd></div>
+        </dl>
+      </article>
+      <article>
+        <h3>Free, on your computer</h3>
+        <p>Piper and Kokoro, in Portuguese and English. No key, no graphics card.</p>
+        <dl>
+          <div><dt>Costs</dt><dd>Nothing. About 1 GB of disk, and patience on a slow laptop.</dd></div>
+          <div><dt>Lights up</dt><dd>Each sentence.</dd></div>
+          <div><dt>Your text goes</dt><dd>Nowhere.</dd></div>
+          <div><dt>Phone locked</dt><dd>Made to go on, with controls on the lock screen.</dd></div>
+        </dl>
+      </article>
+    </div>
+
+    <div id="samples" class="tts-skip">
+      <h3>Listen to the free ones</h3>
+      <p>Recorded on an ordinary laptop with the tool below. Microsoft and Google have their own galleries: <a href="https://speech.microsoft.com/portal/voicegallery">Azure</a>, <a href="https://docs.cloud.google.com/text-to-speech/docs/list-voices-and-types">Google</a>.</p>
+      <div class="sample-lists">
+        <div lang="en">
+          <p class="quote">“Listening to your own writing is the quickest way to find the sentence that does not work.”</p>
+          <ul>
+            <li><button type="button" data-voice="af_heart">af_heart</button> Kokoro, American</li>
+            <li><button type="button" data-voice="af_bella">af_bella</button> Kokoro, American</li>
+            <li><button type="button" data-voice="am_michael">am_michael</button> Kokoro, American</li>
+            <li><button type="button" data-voice="bf_emma">bf_emma</button> Kokoro, British</li>
+          </ul>
+        </div>
+        <div>
+          <p class="quote" lang="pt-BR">“Ouvir o próprio texto é o jeito mais rápido de achar a frase que não funciona.”</p>
+          <ul>
+            <li><button type="button" data-voice="pf_dora">pf_dora</button> Kokoro, Brazilian</li>
+            <li><button type="button" data-voice="pm_alex">pm_alex</button> Kokoro, Brazilian</li>
+            <li><button type="button" data-voice="faber">faber</button> Piper, Brazilian, fast</li>
+            <li><button type="button" data-voice="cadu">cadu</button> Piper, Brazilian, fast</li>
+            <li><button type="button" data-voice="helena">helena</button> Piper, Brazilian, fast</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="record">
+    <h2>Set up a recorded voice</h2>
+    <p class="lead">You need a Quarto website, <a href="https://nodejs.org/">Node.js</a> 24.15 or later and <a href="https://git-scm.com/">Git</a>. These are the commands; the <a href="https://github.com/mancano-tales/quarto-tts-reader/blob/main/tools/recorded-audio/README.md">full guide</a> explains each step and what to do when something goes wrong.</p>
+
+    <div class="split">
+      <div>
+        <h3>Once, for any voice</h3>
+        <p>In the folder that contains your site’s folder, get the recording tool. Then tell the site where the recordings will be, and render it.</p>
+      </div>
+      <div class="steps">
+        <pre><code>git clone https://github.com/mancano-tales/quarto-tts-reader
+npm --prefix quarto-tts-reader/tools/recorded-audio ci</code></pre>
+        <pre><code>project:
+  type: website
+  resources:
+    - "audio/**"
+    - "!audio/state.json"
+
+tts-reader-audio: audio/</code></pre>
+      </div>
+    </div>
+
+    <div class="tabs" hidden role="tablist" aria-label="Which voice">
+      <button type="button" role="tab" id="tab-google" aria-controls="google">Google key</button>
+      <button type="button" role="tab" id="tab-azure" aria-controls="azure">Azure key</button>
+      <button type="button" role="tab" id="tab-local" aria-controls="local">Free, on your computer</button>
+    </div>
+
+    <div class="split panel" id="google">
+      <div>
+        <h3>With a Google key</h3>
+        <ol>
+          <li>In the <a href="https://console.cloud.google.com/">Google Cloud console</a>, create a project, turn on billing and enable the Cloud Text-to-Speech API.</li>
+          <li>Under Credentials, create an API key and restrict it to that API. Treat it like a password.</li>
+          <li>In your site’s folder, load the key. It is asked for, so it stays out of your command history.</li>
+          <li>Record. Without <code>--send</code> it only counts the characters, and nothing is sent.</li>
+          <li>Render again, listen, and publish.</li>
+        </ol>
+      </div>
+      <div class="steps">
+        <p class="os tts-skip">Windows, PowerShell</p>
+        <pre><code>$env:GOOGLE_TTS_API_KEY = Read-Host "Google key"</code></pre>
+        <p class="os tts-skip">macOS or Linux</p>
+        <pre><code>read -rs GOOGLE_TTS_API_KEY &amp;&amp; export GOOGLE_TTS_API_KEY</code></pre>
+        <p class="os tts-skip">Everywhere</p>
+        <pre><code>node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html --out audio --send</code></pre>
+      </div>
+    </div>
+
+    <div class="split panel" id="azure">
+      <div>
+        <h3>With an Azure key</h3>
+        <ol>
+          <li>In the <a href="https://portal.azure.com/">Azure portal</a>, add a Speech service with the Free F0 price tier. Past the free amount it refuses requests instead of charging you.</li>
+          <li>Copy Key 1 and the region, such as <code>brazilsouth</code>.</li>
+          <li>In your site’s folder, load both.</li>
+          <li>Record. Without <code>--send</code> it only counts the characters, and nothing is sent.</li>
+          <li>Render again, listen, and publish.</li>
+        </ol>
+      </div>
+      <div class="steps">
+        <p class="os tts-skip">Windows, PowerShell</p>
+        <pre><code>$env:AZURE_SPEECH_KEY = Read-Host "Azure key"
+$env:AZURE_SPEECH_REGION = "brazilsouth"</code></pre>
+        <p class="os tts-skip">macOS or Linux</p>
+        <pre><code>read -rs AZURE_SPEECH_KEY &amp;&amp; export AZURE_SPEECH_KEY
+export AZURE_SPEECH_REGION=brazilsouth</code></pre>
+        <p class="os tts-skip">Everywhere</p>
+        <pre><code>node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html --out audio --service azure --send</code></pre>
+      </div>
+    </div>
+
+    <div class="split panel" id="local">
+      <div>
+        <h3>With a voice on your computer</h3>
+        <ol>
+          <li>Install <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>, which runs Python programs.</li>
+          <li>In your site’s folder, start the voices and leave that window open. Each voice is downloaded the first time you use it.</li>
+          <li>In a second window, record. Choose the voice with <code>--en</code> or <code>--pt</code>.</li>
+          <li>Render again, listen, and publish.</li>
+        </ol>
+      </div>
+      <div class="steps">
+        <p class="os tts-skip">First window</p>
+        <pre><code>uv run ../quarto-tts-reader/tools/recorded-audio/local-voices.py</code></pre>
+        <p class="os tts-skip">Second window</p>
+        <pre><code>node ../quarto-tts-reader/tools/recorded-audio/generate.mjs _site/index.html --out audio --service local --en af_heart --send</code></pre>
+      </div>
+    </div>
+
+    <p class="after">After you edit a page, render, record and render again: only the paragraphs that changed are recorded. Until then they play with the browser’s voice, so a recording never says something the page no longer says.</p>
+  </section>
+
+  <section id="others">
+    <h2>Other ways to do it</h2>
+    <p class="lead">This is not the only read-aloud tool for Quarto, nor the first. Choose the one that fits.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Tool</th><th>Reads</th><th>With</th><th>Choose it when</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">tts-reader</th><td>HTML documents</td><td>Browser voices, or recordings by Google, Azure, Piper or Kokoro</td><td>You want to start at any word, follow the text as it lights up, and not depend on a paid service</td></tr>
+          <tr><th scope="row"><a href="https://github.com/nikitoshina/quarto_tts">quarto_tts</a></th><td>HTML documents</td><td>Recordings by ElevenLabs</td><td>You use ElevenLabs</td></tr>
+          <tr><th scope="row"><a href="https://github.com/parmsam/quarto-tts">quarto-tts</a></th><td>RevealJS slides</td><td>Browser voices</td><td>You want the slides themselves read</td></tr>
+          <tr><th scope="row"><a href="https://github.com/IndrajeetPatil/quarto-read-aloud">quarto-read-aloud</a></th><td>Speaker notes of RevealJS slides</td><td>Browser voices</td><td>Your notes are the narration</td></tr>
+          <tr><th scope="row"><a href="https://github.com/kapsner/audio-slideshow">audio-slideshow</a></th><td>RevealJS slides</td><td>Your own voice, recorded slide by slide</td><td>You want to narrate the slides yourself</td></tr>
+          <tr><th scope="row">Read Aloud, in Edge</th><td>Any page</td><td>Edge’s voices</td><td>You are the reader, not the author, and use Edge</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small">As described by each project on 27 December 2026.</p>
+  </section>
+
+  <section id="limits" class="split">
+    <h2>What to know before you use it</h2>
+    <div>
+      <p><strong>It is not a screen reader.</strong> People who use NVDA, JAWS or VoiceOver already have a better one, and can close the player.</p>
+      <p><strong>It does not read slides</strong>, PDF or Word: on those outputs it does nothing.</p>
+      <p><strong>Pausing is approximate</strong> with browser voices. You may hear a word twice when you go on.</p>
+      <p><strong>It collects nothing.</strong> There is no tracking and no cookie. The speed, the voice and the place where you stopped stay in the reader’s own browser.</p>
+      <p><strong>The buttons are in English or Portuguese</strong>, following the text. It reads any language that the browser has a voice for.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>Made by <a href="https://tales.mancano.org/">Tales Mançano</a>. <a href="https://github.com/mancano-tales/quarto-tts-reader/blob/main/LICENSE">MIT licence</a>. Found a problem? <a href="https://github.com/mancano-tales/quarto-tts-reader/issues">Tell me on GitHub</a>.</p>
+</footer>
+</body>
+</html>
