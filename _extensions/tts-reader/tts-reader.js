@@ -1333,20 +1333,24 @@
 
     stopTimers();
 
-    // Remote voices stream over the network and can take well over a second to
-    // start. Using the local-voice timeout for them would read the delay as a
-    // failure and cancel a perfectly good utterance. An Edge Natural voice was
-    // measured at 2.9 s (2026-12-24), past the 2.5 s this used to allow.
-    var startDelay = isRemoteVoice(voice) ? 8000 : 800;
+    // Slow is not lost. An Edge Natural voice was measured at 2.9 s
+    // (2026-12-24) and the voices of Windows at up to 3.1 s (2026-12-27);
+    // cancelling them at 0.8 s, as this used to do, starts the wait again and
+    // the voice never begins. While it prepares, the browser says that it is
+    // speaking or pending. When it says neither, Chromium has dropped the
+    // request, and only making it again helps.
+    var waited = 0, remote = isRemoteVoice(voice);
 
-    watchdogTimer = setTimeout(function () {
+    watchdogTimer = setTimeout(function check() {
       if (utteranceStarted || activeUtterance !== u || !isSpeaking || isPaused) return;
+      waited += 800;
+      if (waited < 8000 && (remote || synth.speaking || synth.pending)) { watchdogTimer = setTimeout(check, 800); return; }
       clearHandlers(u);
       // The retry count travels as an ARGUMENT. A module-level flag would be
       // reset by the very speakBlock call it is meant to limit, turning
       // "retry once, then stop" into an endless retry loop.
       voiceFailed(index, offset, thisAttempt, noClip);
-    }, startDelay);
+    }, 800);
 
     // The id is captured in a local, not read back from the module variable: a
     // later utterance reassigns `stallInterval`, and a stale callback clearing

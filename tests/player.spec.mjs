@@ -14,6 +14,7 @@ const PORTUGUESE = `<h1>O título</h1>
 <p id="second">Este é um dos blocos da página, com os textos em português e uma das vozes do navegador.</p>`;
 
 // A voice that reports each word every 20 ms and remembers what it was asked to say. With window.voiceDown it fails;
+// with window.voiceLost the request disappears, as Chromium sometimes does; window.voiceDelay is how long it takes to begin;
 // with window.holdAt it stays on that word, so that a slow machine sees the same as a fast one.
 function pretendVoice() {
   const voices = [{ name: 'Test English', lang: 'en-US', localService: true, default: true, voiceURI: 'en' },
@@ -30,10 +31,13 @@ function pretendVoice() {
       if (!u.text) return;
       window.said.push({ text: u.text, voice: u.voice && u.voice.name, rate: u.rate });
       if (window.voiceDown) { setTimeout(() => u.onerror && u.onerror({ error: 'network' }), 5); return; }
+      if (window.voiceLost) return;
       synth.speaking = true;
+      const begins = Date.now() + (window.voiceDelay || 0);
       const words = [...u.text.matchAll(/\S+/g)];
       let i = -1;
       timer = setInterval(() => {
+        if (Date.now() < begins) return;
         if (i === -1) { i = 0; if (u.onstart) u.onstart({}); return; }
         if (window.holdAt && i > 0 && words[i - 1][0] === window.holdAt) return;
         if (i < words.length) {
@@ -202,6 +206,23 @@ test('a voice that fails is tried again, then the reading stops there and says w
   await page.locator('#tts-play').click();
   await expect(page.locator('#tts-notice')).toBeHidden();
   await expect.poll(async () => (await said(page)).at(-1).text).toMatch(/^The reader says/);
+});
+
+test('a voice that is slow to begin is waited for, and a request that the browser lost is made again', async ({ page }) => {
+  await open(page, ENGLISH);
+  await hold(page, 'The');
+  await page.evaluate(() => { window.voiceDelay = 2500; });   // the voices of Windows were measured at up to 3.1 s
+  await page.locator('#tts-play').click();
+  await expect(page.locator('.tts-word-active')).toHaveText('The');
+  await expect(page.locator('#tts-notice')).toBeHidden();
+  expect((await said(page)).map((s) => s.text)).toEqual(['The title']);
+  await page.locator('#tts-stop').click();
+  await page.evaluate(() => { window.said = []; window.voiceDelay = 0; window.voiceLost = true; });
+  await page.locator('#tts-play').click();
+  await expect.poll(async () => (await said(page)).length).toBe(1);
+  await page.evaluate(() => { window.voiceLost = false; });
+  await expect(page.locator('.tts-word-active')).toHaveText('The');
+  expect((await said(page)).map((s) => s.text)).toEqual(['The title', 'The title']);
 });
 
 test('the state is announced as it is, and the speed set by keyboard is remembered', async ({ page }) => {
