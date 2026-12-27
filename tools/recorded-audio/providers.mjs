@@ -150,7 +150,7 @@ export function kokoro({ url = 'http://localhost:8880/v1', model = 'kokoro', api
       if (!/^\w[\w-]*$/.test(voice)) throw new Error(`nome de voz inválido: ${voice}`);
       return { name: local ? 'local' : safe, free: local ? Infinity : 0 };
     },
-    split: text => cut(text, s => s.length <= 3000),
+    split: text => cut(text, s => s.length <= 600),   // a slow computer must answer within the 5 minutes Node waits
     billable: text => text.length,
     async synth(text, voice) {
       const r = await fetchImpl(`${url.replace(/\/+$/, '')}/audio/speech`, {

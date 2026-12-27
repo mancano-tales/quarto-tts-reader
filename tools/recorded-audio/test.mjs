@@ -113,6 +113,10 @@ test('Kokoro: free on this computer, never silently paid elsewhere, clips kept a
   assert.ok(Object.values(m.clips).every(c => c.src.startsWith('kokoro/')));
   await generate({ files, out: join(s.dir, 'local'), provider: local({ fetchImpl }), send: true, ...quiet });
   assert.deepEqual(seen.splice(2).map(x => x.body.voice), ['faber', 'af_heart']);
+  const long = 'Uma frase de tamanho comum para ler. '.repeat(80).trim();
+  const pieces = local().split(long);
+  assert.ok(pieces.length > 4 && pieces.every(p => p.length <= 600));
+  assert.equal(pieces.join('').replace(/\s/g, ''), long.replace(/\s/g, ''));
   const mine = JSON.parse(readFileSync(join(s.dir, 'local', 'posts/x.json'), 'utf8'));
   assert.ok(mine.label === 'Voz local faber' && Object.values(mine.clips).every(c => c.src.startsWith('local/')));
   const paid = kokoro({ url: 'https://voz.test/v1/', model: 'a/b', apiKey: 'k', fetchImpl });
