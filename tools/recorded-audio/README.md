@@ -26,7 +26,7 @@ The steps below use Google. For the other two, read their section first: only th
 ## Before you start
 
 - A Quarto website that already uses tts-reader 2.6.0 or later ([how to install](../../README.md)).
-- [Node.js](https://nodejs.org/) 24.15 or later.
+- [Node.js](https://nodejs.org/) 24.16 or later.
 - [Git](https://git-scm.com/).
 - For step 3 onwards, an account with the service you chose (not needed for the voices on your computer).
 
@@ -196,6 +196,7 @@ The voices are kept in `quarto-tts-voices`, in your home folder. To use another 
 | `no <meta name="tts-reader-audio">` | The page was rendered before step 1. Render it again. |
 | `GOOGLE_TTS_API_KEY is not loaded` | The key is not loaded in this terminal window. Repeat step 4. The same goes for `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`. |
 | `Azure 401` | The key and the region do not match. |
+| Recording stops with no message, and the last line is not `… blocks recorded` | Node.js 24.15 has a fault that ends programs like this on Windows. Install a newer version and run the command again: it goes on from where it stopped. |
 | `did not answer` | The voices on your computer are off. Start them again and leave that window open. |
 | `would pass the monthly limit` | The recording would pass the monthly limit; nothing was sent. Record fewer pages, or raise the limit with `--max-chars`, knowing that the service may charge you. |
 | `failed …: Google TTS 403` | Check that billing and the API are on, and that the key is restricted to the right API. |

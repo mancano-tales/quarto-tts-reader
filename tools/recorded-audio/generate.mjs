@@ -100,6 +100,8 @@ export async function generate({ files, out, voices, provider, limit, send = fal
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // That version overruns a buffer in its network code (nodejs/node#62991) and dies without a word, so warn beforehand.
+  if (process.platform === 'win32' && process.version.startsWith('v24.15.')) console.error('Warning: Node.js 24.15 sometimes stops without a message on Windows. Install a newer version, or run this again if it stops: it goes on from there.');
   try {
     const { values: o, positionals: files } = parseArgs({
       allowPositionals: true,

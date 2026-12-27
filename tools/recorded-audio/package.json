@@ -2,7 +2,7 @@
   "name": "tts-reader-recorded-audio",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24.15" },
+  "engines": { "node": ">=24.16" },
   "scripts": { "test": "node --test --test-force-exit test.mjs" },
   "dependencies": { "jsdom": "^31.3.0" }
 }
