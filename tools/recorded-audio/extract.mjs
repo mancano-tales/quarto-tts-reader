@@ -12,8 +12,10 @@ export async function extract(html) {
   const { document } = window;
   const meta = document.querySelector('meta[name="tts-reader-audio"]');
   const page = meta && meta.getAttribute('data-page');
-  // MathJax replaces this source in the browser, where the player then skips the result.
-  for (const el of document.querySelectorAll('.math')) if (/^\s*\\[([]/.test(el.textContent)) el.textContent = '';
+  // MathJax and KaTeX replace this source in the browser, where the player then skips the result. Only MathJax's source
+  // has delimiters. Other ways of showing maths leave text that is read, here as there.
+  const katex = document.querySelector('script[src*="katex" i], link[href*="katex" i]');
+  for (const el of document.querySelectorAll('.math')) if (katex || /^\s*\\[([]/.test(el.textContent)) el.textContent = '';
 
   window.speechSynthesis = { getVoices: () => [], cancel() {} };
   const result = new Promise(resolve => {

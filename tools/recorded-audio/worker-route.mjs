@@ -28,7 +28,7 @@ async function reserve(bucket, key, name, chars, cap) {
     });
     if (done) return true;
   }
-  throw new Error('contador de uso ocupado');
+  throw new Error('usage counter busy');
 }
 
 /*
@@ -39,41 +39,46 @@ async function reserve(bucket, key, name, chars, cap) {
  * brake, not accounting: other uses of the same Google project are not seen.
  */
 export async function makeAudio(req, { user, bucket, provider, voices = provider?.voices ?? DEFAULT_VOICES, limit, now = new Date() }) {
-  if (!loggedIn(user)) return answer({ error: 'só com login' }, 403);
+  if (!loggedIn(user)) return answer({ error: 'login required' }, 403);
   // The login cookie also travels with a request that another site makes the owner's browser send.
-  if (req.method === 'POST' && req.headers.get('Origin') !== new URL(req.url).origin) return answer({ error: 'origem não permitida' }, 403);
+  if (req.method === 'POST' && req.headers.get('Origin') !== new URL(req.url).origin) return answer({ error: 'origin not allowed' }, 403);
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
   let input;
-  try { input = await req.json(); } catch { return answer({ error: 'JSON inválido' }, 400); }
+  try { input = await req.json(); } catch { return answer({ error: 'invalid JSON' }, 400); }
   const text = typeof input?.text === 'string' ? input.text.trim() : '';
-  if (!text || text.length > MAX_CHARS) return answer({ error: 'texto vazio ou longo demais' }, 400);
-  if (!Object.hasOwn(voices, input.lang)) return answer({ error: 'sem voz para esse idioma' }, 422);
+  if (!text || text.length > MAX_CHARS) return answer({ error: 'text empty or too long' }, 400);
+  if (!Object.hasOwn(voices, input.lang)) return answer({ error: 'no voice for this language' }, 422);
   // The menu of voices is Google's; another provider speaks with the voice set for the language.
-  if (input.voice !== undefined && (provider.voices || !CHOICES.includes(input.voice))) return answer({ error: 'voz desconhecida' }, 422);
+  if (input.voice !== undefined && (provider.voices || !CHOICES.includes(input.voice))) return answer({ error: 'unknown voice' }, 422);
   const voice = input.voice ? `${voices[input.lang].split('-').slice(0, 2).join('-')}-Chirp3-HD-${input.voice}` : voices[input.lang];
 
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   const name = `live/${provider.folder || ''}${voice}/${[...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')}`;
   const made = await bucket.get(`${name}.json`);
   if (made) return answer(await made.json());
-  const other = await lock(bucket, name);
-  if (other) return other === 'busy' ? answer({ error: 'gravação em andamento' }, 503) : answer(other);
+  const me = crypto.randomUUID();
+  const other = await lock(bucket, name, me);
+  if (other) return other === 'busy' ? answer({ error: 'being recorded' }, 503) : answer(other);
+  // The lock may have been taken over if one request to the provider lasted more than a minute.
+  const mine = async () => (await (await bucket.get(`${name}.lock`))?.text())?.endsWith(me);
 
   try {
     const tier = (provider.tierOf || tierOf)(voice);
     if (!await reserve(bucket, `usage/${now.toISOString().slice(0, 7)}.json`, tier.name, (provider.billable || billable)(text, voice), limit ?? ceiling(tier))) {
-      return answer({ error: `teto mensal de ${tier.name} atingido` }, 429);
+      return answer({ error: `monthly limit of ${tier.name} reached` }, 429);
     }
-    const { audio, entry } = await record(provider, text, voice);
+    const { audio, entry } = await record(provider, text, voice, async () => {   // a long block is several requests
+      if (await mine()) await bucket.put(`${name}.lock`, `${Date.now()} ${me}`);
+    });
     const src = `${name}.${provider.ext}`;
     await bucket.put(src, audio);
     await bucket.put(`${name}.json`, JSON.stringify({ src, ...entry }));   // last: its presence means the audio is there
     return answer({ src, ...entry });
   } catch (e) {
     console.error(e.message);   // the provider's own message stays in the log
-    return answer({ error: 'não foi possível gravar' }, 502);
+    return answer({ error: 'could not record' }, 502);
   } finally {
-    await bucket.delete(`${name}.lock`);
+    if (await mine()) await bucket.delete(`${name}.lock`);
   }
 }
 
@@ -81,14 +86,14 @@ export async function makeAudio(req, { user, bucket, provider, voices = provider
  * Two tabs asking for the same paragraph at once must not pay for it twice. The first writes a lock; the others wait for
  * its result. Answers null (the caller holds the lock and records), the finished entry, or 'busy'.
  */
-async function lock(bucket, name, patience = 15_000) {
+async function lock(bucket, name, me, patience = 15_000) {
   const until = Date.now() + patience;
   while (Date.now() < until) {
     const held = await bucket.get(`${name}.lock`);
     // A Worker that died left its lock behind.
-    const stale = held && Date.now() - Number(await held.text()) > 60_000;
+    const stale = held && Date.now() - parseInt(await held.text(), 10) > 60_000;
     if (!held || stale) {
-      const got = await bucket.put(`${name}.lock`, String(Date.now()), {
+      const got = await bucket.put(`${name}.lock`, `${Date.now()} ${me}`, {
         onlyIf: stale ? { etagMatches: held.etag } : new Headers({ 'If-None-Match': '*' }),
       });
       if (got) {

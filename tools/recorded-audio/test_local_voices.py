@@ -49,7 +49,7 @@ class Server(unittest.TestCase):
         good = {"input": "Olá", "voice": "faber"}
         self.assertEqual(self.ask(good, Origin="https://evil.test")[0], 403)
         self.assertEqual(self.ask(good, Host="evil.test")[0], 403)
-        for bad in (b"{", {"voice": "faber"}, {"input": " ", "voice": "faber"}, {"input": "x", "voice": "../x"}, [1]):
+        for bad in (b"{", {"voice": "faber"}, {"input": " ", "voice": "faber"}, {"input": "x", "voice": "../x"}, {"input": "x", "voice": []}, [1]):
             self.assertEqual(self.ask(bad)[0], 400)
         self.assertEqual(self.loaded, [])
 

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { extract } from './extract.mjs';
 import { generate } from './generate.mjs';
-import { azure, google, kokoro, local, mock, mp3Seconds, split } from './providers.mjs';
+import { azure, google, kokoro, local, mock, mp3Seconds, record, split } from './providers.mjs';
 import { makeAudio, serveAudio } from './worker-route.mjs';
 
 const PT = 'A política de educação não é uma escolha do governo, mas uma disputa que envolve os estados e os municípios para definir o papel da União.';
@@ -57,7 +57,7 @@ test('records only what changed, and never the text itself', async t => {
 test('refuses to pass the monthly ceiling before sending anything', async t => {
   const s = sandbox(t);
   const provider = { ext: 'mp3', synth: () => assert.fail('enviou') };
-  await assert.rejects(generate({ files: [s.html('a.html', `<p>${PT}</p>`)], out: s.out, provider, limit: 10, send: true, ...quiet }), /teto mensal/);
+  await assert.rejects(generate({ files: [s.html('a.html', `<p>${PT}</p>`)], out: s.out, provider, limit: 10, send: true, ...quiet }), /monthly limit/);
 });
 
 test('Google request: key in the header, marks only for families that accept them', async () => {
@@ -97,9 +97,9 @@ test('Azure: key in the header, text escaped, waits when told to slow down, own 
   assert.ok(m.label === 'Azure FranciscaNeural' && clip.src.startsWith('pt-BR-FranciscaNeural/') && Math.abs(clip.d - 2.4) < 1e-6);
   assert.deepEqual(Object.values(JSON.parse(readFileSync(join(s.out, 'state.json'), 'utf8')).usage), [{ 'azure-neural': PT.length + ' A &amp; B'.length }]);
   const never = azure('k', 'eastus', { fetchImpl: () => assert.fail('enviou') });
-  await assert.rejects(generate({ files: [s.html('b.html', `<p>${EN}</p>`)], out: s.out, provider: never, limit: 10, send: true, ...quiet }), /teto mensal/);
-  assert.throws(() => never.tierOf('pt-BR-Thalita:DragonHDLatestNeural'), /cota gratuita/);
-  assert.throws(() => azure('k', 'evil.test/x'), /região/);
+  await assert.rejects(generate({ files: [s.html('b.html', `<p>${EN}</p>`)], out: s.out, provider: never, limit: 10, send: true, ...quiet }), /monthly limit/);
+  assert.throws(() => never.tierOf('pt-BR-Thalita:DragonHDLatestNeural'), /free quota/);
+  assert.throws(() => azure('k', 'evil.test/x'), /region/);
 });
 
 test('Kokoro: free on this computer, never silently paid elsewhere, clips kept apart', async t => {
@@ -118,19 +118,19 @@ test('Kokoro: free on this computer, never silently paid elsewhere, clips kept a
   assert.ok(pieces.length > 4 && pieces.every(p => p.length <= 600));
   assert.equal(pieces.join('').replace(/\s/g, ''), long.replace(/\s/g, ''));
   const mine = JSON.parse(readFileSync(join(s.dir, 'local', 'posts/x.json'), 'utf8'));
-  assert.ok(mine.label === 'Voz local faber' && Object.values(mine.clips).every(c => c.src.startsWith('local/')));
+  assert.ok(mine.label === 'Local faber' && Object.values(mine.clips).every(c => c.src.startsWith('local/')));
   const paid = kokoro({ url: 'https://voz.test/v1/', model: 'a/b', apiKey: 'k', fetchImpl });
   const ask = limit => generate({ files, out: s.out, provider: paid, voices: { pt: 'x', en: undefined }, limit, send: true, ...quiet });
   await assert.rejects(ask(), /--max-chars/);
-  await assert.rejects(ask(10), /teto mensal/);
+  await assert.rejects(ask(10), /monthly limit/);
   assert.equal(seen.length, 2);
   await ask(1000);
   assert.deepEqual([seen.length, seen[2].url, seen[2].headers.Authorization, seen[2].body.model], [3, 'https://voz.test/v1/audio/speech', 'Bearer k', 'a/b']);
   let tries = 0;
   const off = kokoro({ fetchImpl: async () => { tries++; throw new TypeError('fetch failed'); } });
-  await assert.rejects(generate({ files, out: join(s.dir, 'off'), provider: off, send: true, ...quiet }), /sem gravação/);
+  await assert.rejects(generate({ files, out: join(s.dir, 'off'), provider: off, send: true, ...quiet }), /were not recorded/);
   assert.equal(tries, 1);
-  for (const bad of ['../x', 'a/b', '']) assert.throws(() => paid.tierOf(bad), /inválido/);
+  for (const bad of ['../x', 'a/b', '']) assert.throws(() => paid.tierOf(bad), /invalid/);
 });
 
 test('every provider splits long blocks without losing a character', () => {
@@ -147,7 +147,7 @@ test('simulated audio is labelled and does not count against the quota', async t
   const s = sandbox(t);
   await generate({ files: [s.html('a.html', `<p>${PT}</p>`)], out: s.out, provider: mock(), limit: 0, send: true, ...quiet });
   const m = JSON.parse(readFileSync(join(s.out, 'posts/x.json'), 'utf8'));
-  assert.ok(m.simulated && /SIMULADO/.test(m.label) && Object.values(m.clips)[0].src.startsWith('simulated/'));
+  assert.ok(m.simulated && /SIMULATED/.test(m.label) && Object.values(m.clips)[0].src.startsWith('simulated/'));
   assert.deepEqual(Object.values(JSON.parse(readFileSync(join(s.out, 'state.json'), 'utf8')).usage), [{}]);
 });
 
@@ -505,13 +505,13 @@ test('locked phone: controls on the lock screen', async () => {
   const it = await phone(5);
   assert.ok(await it.until(() => it.keys.stop));   // set when the sound starts
   assert.equal(it.media.playbackState, 'playing');
-  it.keys.pause(); assert.equal(it.label(), 'Resume'); assert.equal(it.media.playbackState, 'paused');
-  it.keys.pause(); assert.equal(it.label(), 'Resume');
-  it.keys.play(); assert.equal(it.label(), 'Pause');
+  it.keys.pause(); assert.equal(it.label(), 'Continuar'); assert.equal(it.media.playbackState, 'paused');
+  it.keys.pause(); assert.equal(it.label(), 'Continuar');
+  it.keys.play(); assert.equal(it.label(), 'Pausar');
   assert.ok(await it.until(() => it.played.length === 2));
   it.keys.nexttrack(); assert.ok(await it.until(() => /1\.mp3$/.test(it.played.at(-1))));
   it.keys.previoustrack(); assert.ok(await it.until(() => /0\.mp3$/.test(it.played.at(-1))));
-  it.keys.stop(); assert.equal(it.label(), 'Play'); assert.equal(it.media.playbackState, 'none');
+  it.keys.stop(); assert.equal(it.label(), 'Ouvir'); assert.equal(it.media.playbackState, 'none');
   it.window.close();
 });
 
@@ -521,7 +521,7 @@ test('locked phone: a failure insists, then pauses where it stopped; in sight, t
   it.online = false; it.hidden = true;
   const real = it.window.setTimeout; it.window.setTimeout = (f, ms) => real(f, ms === 2000 ? 20 : ms);
   it.audio.onerror();
-  assert.ok(await it.until(() => it.label() === 'Resume'));
+  assert.ok(await it.until(() => it.label() === 'Continuar'));
   assert.deepEqual(it.spoken, []);
   it.window.document.getElementById('tts-play').click();
   it.hidden = false;
@@ -538,6 +538,88 @@ test('a page declared in a language the detector does not know is taken at its w
 test('one refused block does not hide the others', async t => {
   const s = sandbox(t);
   const provider = google('k', async (u, o) => (/politics/.test(o.body) ? Response.json({}, { status: 400 }) : Response.json({ audioContent: mp3.toString('base64') })));
-  await assert.rejects(generate({ files: [s.html('a.html', `<p>${EN}</p><p>${PT}</p>`)], out: s.out, provider, send: true, ...quiet }), /1 blocos ficaram sem/);
+  await assert.rejects(generate({ files: [s.html('a.html', `<p>${EN}</p><p>${PT}</p>`)], out: s.out, provider, send: true, ...quiet }), /1 blocks were not recorded/);
   assert.equal(Object.keys(JSON.parse(readFileSync(join(s.out, 'posts/x.json'), 'utf8')).clips).length, 1);
+});
+
+test('a recording whose file is gone is made again, and the page named like the record is refused', async t => {
+  const s = sandbox(t);
+  let calls = 0;
+  const provider = google('k', async () => { calls++; return Response.json({ audioContent: mp3.toString('base64') }); });
+  const files = [s.html('a.html', `<p>${PT}</p><p>${EN}</p>`)];
+  await generate({ files, out: s.out, provider, send: true, ...quiet });
+  const { clips } = JSON.parse(readFileSync(join(s.out, 'posts/x.json'), 'utf8'));
+  rmSync(join(s.out, Object.values(clips)[0].src));
+  const said = [];
+  await generate({ files, out: s.out, provider, send: true, log: m => said.push(m) });
+  assert.equal(calls, 3);
+  assert.match(said[0], /1 recordings are missing/);
+  assert.ok(existsSync(join(s.out, Object.values(clips)[0].src)));
+  const state = join(s.dir, 'state.html');
+  writeFileSync(state, page(`<p>${PT}</p>`).replace('posts/x', 'state'));
+  await assert.rejects(generate({ files: [state], out: s.out, provider, send: true, ...quiet }), /state\.json/);
+});
+
+test('the name shown is of the voice that reads most of the page', async t => {
+  const s = sandbox(t);
+  const provider = google('k', async () => Response.json({ audioContent: mp3.toString('base64') }));
+  await generate({ files: [s.html('a.html', `<p>${EN}</p>`)], out: s.out, provider, voices: { pt: 'pt-BR-Chirp3-HD-Kore', en: 'en-US-Neural2-F' }, send: true, ...quiet });
+  assert.equal(JSON.parse(readFileSync(join(s.out, 'posts/x.json'), 'utf8')).label, 'Google Neural2-F');
+});
+
+test('a word longer than a request is cut too, between whole characters', () => {
+  for (const [p, size] of [[azure('k', 'eastus'), 3000], [kokoro(), 600]]) {
+    const text = `Antes ${'𝒙'.repeat(4000)} depois.`, parts = p.split(text);
+    assert.ok(parts.join('') === text && parts.every(x => x.length <= size && x.isWellFormed()));
+  }
+  assert.ok(split('a'.repeat(6000), 'pt-BR-Chirp3-HD-Kore').every(p => p.length <= 4800));
+});
+
+test('pieces of a long paragraph are joined without the header that carries the length of one piece', async () => {
+  const header = Buffer.from(frame); header.write('Info', 13, 'latin1');
+  const whole = Buffer.concat([Buffer.from('ID3\x04\0\0\0\0\0\x05hello', 'latin1'), header, mp3]);
+  assert.ok(Math.abs(mp3Seconds(whole) - 2.4) < 1e-6);
+  const provider = { split: () => ['um ', 'dois'], billable: x => x.length, synth: async () => ({ audio: whole, seconds: mp3Seconds(whole), words: null }) };
+  const { audio, entry } = await record(provider, 'um dois', 'v');
+  assert.ok(audio.equals(Buffer.concat([mp3, mp3])));
+  assert.deepEqual(entry, { d: 4.8, t: [[0, 0], [3, 2.4]] });
+});
+
+test('maths drawn by KaTeX is not sent to be recorded; maths that stays as text is', async () => {
+  const body = '<p>Vale <span class="math inline">x^2</span> aqui.</p>';
+  const text = async html => [...(await extract(html)).blocks][0].text;
+  assert.equal(await text(page(body).replace('</head>', '<script src="libs/katex.min.js"></script></head>')), 'Vale aqui.');
+  assert.equal(await text(page(body)), 'Vale x^2 aqui.');
+});
+
+test('what the page hides is neither heard nor sent; navigation is not text; a table title is', async () => {
+  assert.deepEqual(await heard(`
+    <nav id="TOC"><ul><li><a href="#a">Sumário</a></li></ul></nav>
+    <div hidden><p>Resposta reservada.</p></div>
+    <div class="callout"><div class="callout-collapse collapse"><p>Recolhido.</p></div></div>
+    <div class="tab-pane"><p>Outra aba.</p></div>
+    <table><caption>Título da tabela</caption><tbody><tr><td>1</td></tr></tbody></table>
+    <p>* * *</p>`).then(texts => texts.filter(t => /\p{L}/u.test(t))),
+  ['Recolhido.', 'Outra aba.', 'Título da tabela']);
+});
+
+test('listening version: a bracket or a line that says something is read', async () => {
+  const says = ['A regra [o §3 foi revogado] mudou.', 'Veja [Tabela p. 3 mostra o caso].', 'O BibTeX não representa bem esses dados.'];
+  const { blocks } = await extract(page(says.map(t => `<p>${t}</p>`).join('') + '<pre class="bibtex"><code>@a{b}</code></pre><p>Texto [Breen, p. 23] e [cap. 2, p. 4].</p>'));
+  assert.deepEqual([...blocks].map(b => b.text), [...says, 'Texto e.']);
+});
+
+test('on demand: a recording that takes long keeps its lock, and never frees the one of another', async () => {
+  const bucket = fakeBucket(), seen = [];
+  const lockOf = () => [...bucket.m].find(([k]) => k.endsWith('.lock'));
+  const provider = { ext: 'mp3', voices: { pt: 'v' }, split: () => ['a', 'b'], billable: () => 1, tierOf: () => ({ name: 't', free: 1000 }),
+    async synth(piece) {
+      const [key, value] = lockOf();
+      if (piece === 'a') bucket.m.set(key, value.replace(/^\d+/, '1'));   // as if it had begun long ago
+      else { seen.push(parseInt(value, 10)); bucket.m.set(key, `${Date.now()} another`); }
+      return { audio: mp3, seconds: 2.4, words: null };
+    } };
+  assert.equal((await makeAudio(post({ text: PT, lang: 'pt' }), { user: OWNER, bucket, provider })).status, 200);
+  assert.ok(seen[0] > 1);
+  assert.match(lockOf()[1], /another$/);
 });
