@@ -38,7 +38,7 @@ async function reserve(bucket, key, name, chars, cap) {
  * failed may still have been billed. The write is conditional, so simultaneous requests do not erase each other. It is a
  * brake, not accounting: other uses of the same Google project are not seen.
  */
-export async function makeAudio(req, { user, bucket, provider, voices = DEFAULT_VOICES, limit, now = new Date() }) {
+export async function makeAudio(req, { user, bucket, provider, voices = provider?.voices ?? DEFAULT_VOICES, limit, now = new Date() }) {
   if (!loggedIn(user)) return answer({ error: 'só com login' }, 403);
   // The login cookie also travels with a request that another site makes the owner's browser send.
   if (req.method === 'POST' && req.headers.get('Origin') !== new URL(req.url).origin) return answer({ error: 'origem não permitida' }, 403);
@@ -48,19 +48,20 @@ export async function makeAudio(req, { user, bucket, provider, voices = DEFAULT_
   const text = typeof input?.text === 'string' ? input.text.trim() : '';
   if (!text || text.length > MAX_CHARS) return answer({ error: 'texto vazio ou longo demais' }, 400);
   if (!Object.hasOwn(voices, input.lang)) return answer({ error: 'sem voz para esse idioma' }, 422);
-  if (input.voice !== undefined && !CHOICES.includes(input.voice)) return answer({ error: 'voz desconhecida' }, 422);
+  // The menu of voices is Google's; another provider speaks with the voice set for the language.
+  if (input.voice !== undefined && (provider.voices || !CHOICES.includes(input.voice))) return answer({ error: 'voz desconhecida' }, 422);
   const voice = input.voice ? `${voices[input.lang].split('-').slice(0, 2).join('-')}-Chirp3-HD-${input.voice}` : voices[input.lang];
 
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  const name = `live/${voice}/${[...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')}`;
+  const name = `live/${provider.folder || ''}${voice}/${[...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')}`;
   const made = await bucket.get(`${name}.json`);
   if (made) return answer(await made.json());
   const other = await lock(bucket, name);
   if (other) return other === 'busy' ? answer({ error: 'gravação em andamento' }, 503) : answer(other);
 
   try {
-    const tier = tierOf(voice);
-    if (!await reserve(bucket, `usage/${now.toISOString().slice(0, 7)}.json`, tier.name, billable(text, voice), limit ?? ceiling(tier))) {
+    const tier = (provider.tierOf || tierOf)(voice);
+    if (!await reserve(bucket, `usage/${now.toISOString().slice(0, 7)}.json`, tier.name, (provider.billable || billable)(text, voice), limit ?? ceiling(tier))) {
       return answer({ error: `teto mensal de ${tier.name} atingido` }, 429);
     }
     const { audio, entry } = await record(provider, text, voice);

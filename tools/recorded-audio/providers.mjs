@@ -1,6 +1,8 @@
 import { Buffer } from 'node:buffer';
 
 // Speech providers. synth(text, voice) -> { audio: Buffer, seconds, words: [[charIndex, second], ...] | null }
+// Google is the default. Another provider also brings what differs from it: label, voices, tierOf(voice), split(text),
+// billable(text), and `folder`, which keeps its clips apart when its voice names could clash with another's.
 
 const ENDPOINT = 'https://texttospeech.googleapis.com/v1beta1/text:synthesize';   // v1beta1: the one with timepoints
 const MAX_BYTES = 4800;   // the API takes 5,000 bytes per request, SSML tags included
@@ -33,7 +35,9 @@ export function billable(text, voice) {
 
 // Cut at sentence ends when the request would be too large, and at spaces if one sentence alone is.
 export function split(text, voice) {
-  const fits = s => Buffer.byteLength(payload(s, voice)) <= MAX_BYTES;
+  return cut(text, s => Buffer.byteLength(payload(s, voice)) <= MAX_BYTES);
+}
+function cut(text, fits) {
   if (fits(text)) return [text];
   const out = [];
   let current = '';
@@ -92,6 +96,79 @@ export function google(apiKey, fetchImpl = fetch) {
   };
 }
 
+/*
+ * Azure AI Speech. The free resource (F0) gives 500,000 characters a month, accepts 20 requests a minute and refuses
+ * the rest, so `patience` is how many times a refused request waits and tries again.
+ */
+export function azure(apiKey, region, { fetchImpl = fetch, patience = 0, wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  if (!/^[a-z0-9]+$/.test(region || '')) throw new Error('região do Azure inválida (ex.: brazilsouth)');
+  return {
+    ext: 'mp3',
+    label: 'Azure',
+    voices: { pt: 'pt-BR-FranciscaNeural', en: 'en-US-AvaMultilingualNeural' },
+    tierOf(voice) {
+      if (!/^[a-z]{2,3}-[A-Z]{2}-[A-Za-z]+Neural$/.test(voice)) throw new Error(`voz sem cota gratuita conhecida: ${voice}`);
+      return { name: 'azure-neural', free: 500_000 };
+    },
+    split: text => cut(text, s => s.length <= 3000),   // well under the 10 minutes of audio allowed per request
+    billable: text => escapeXml(text).length,
+    async synth(text, voice) {
+      const lang = voice.split('-').slice(0, 2).join('-');
+      for (let attempt = 0; ; attempt++) {
+        const r = await fetchImpl(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+          method: 'POST',
+          headers: {
+            'Ocp-Apim-Subscription-Key': apiKey, 'Content-Type': 'application/ssml+xml', 'User-Agent': 'quarto-tts-reader',
+            'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3',
+          },
+          body: `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${lang}"><voice name="${voice}">${escapeXml(text)}</voice></speak>`,
+        });
+        if (r.status === 429 && attempt < patience) {
+          await wait(Math.min(60, Number(r.headers.get('Retry-After')) || 15) * 1000);
+          continue;
+        }
+        return clip(r, 'Azure');
+      }
+    },
+  };
+}
+
+/*
+ * Kokoro, or any server that answers POST <url>/audio/speech in the format OpenAI made common. On this computer nothing
+ * is charged and no text leaves it. Elsewhere the price is unknown, so there is no free tier to rely on.
+ */
+export function kokoro({ url = 'http://localhost:8880/v1', model = 'kokoro', apiKey, fetchImpl = fetch } = {}) {
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+  const safe = model.replace(/[^\w.-]+/g, '_');
+  const label = safe === 'kokoro' ? 'Kokoro' : safe;
+  return {
+    ext: 'mp3',
+    label,
+    folder: `${safe}/`,
+    voices: safe === 'kokoro' ? { pt: 'pf_dora', en: 'af_heart' } : {},
+    tierOf(voice) {
+      if (!/^\w[\w-]*$/.test(voice)) throw new Error(`nome de voz inválido: ${voice}`);
+      return { name: local ? `${safe}-local` : safe, free: local ? Infinity : 0 };
+    },
+    split: text => cut(text, s => s.length <= 3000),
+    billable: text => text.length,
+    async synth(text, voice) {
+      const r = await fetchImpl(`${url.replace(/\/+$/, '')}/audio/speech`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(apiKey && { Authorization: `Bearer ${apiKey}` }) },
+        body: JSON.stringify({ model, input: text, voice, response_format: 'mp3' }),
+      }).catch(() => { throw Object.assign(new Error(`${label} não respondeu em ${url}; o servidor está ligado?`), { status: 0 }); });
+      return clip(r, label);
+    },
+  };
+}
+
+async function clip(r, name) {
+  if (!r.ok) throw Object.assign(new Error(`${name} ${r.status}: ${(await r.text()).slice(0, 200) || 'sem detalhe'}`), { status: r.status });
+  const audio = Buffer.from(await r.arrayBuffer());
+  return { audio, seconds: mp3Seconds(audio), words: null };
+}
+
 const round = s => Math.round(s * 1000) / 1000;
 
 /*
@@ -101,9 +178,9 @@ const round = s => Math.round(s * 1000) / 1000;
 export async function record(provider, text, voice, onSent = () => {}) {
   const audio = [], words = [], joins = [];
   let seconds = 0, at = 0, measured = true;
-  for (const piece of split(text, voice)) {
+  for (const piece of (provider.split || split)(text, voice)) {
     const clip = await provider.synth(piece, voice);
-    await onSent(billable(piece, voice));
+    await onSent((provider.billable || billable)(piece, voice));
     if (!(clip.seconds > 0)) throw new Error('o provedor devolveu áudio vazio');
     joins.push([at, round(seconds)]);
     if (clip.words) for (const [c, s] of clip.words) words.push([at + c, round(seconds + s)]);

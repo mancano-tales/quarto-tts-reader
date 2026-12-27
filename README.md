@@ -128,8 +128,9 @@ page under Tab stops for the people who navigate by keyboard.
 ## Recorded audio (optional)
 
 Pages can also play premium audio made once per paragraph and stored, with the
-browser voice as the fallback for anything not recorded. It needs a Google Cloud
-key of your own, which never reaches the page. Step-by-step guide:
+browser voice as the fallback for anything not recorded. The voice comes
+from Google or Azure, with a key of your own that never reaches the page, or from
+Kokoro, free on your own computer. Step-by-step guide:
 [tools/recorded-audio](tools/recorded-audio/README.md).
 
 | Metadata | What it does |
