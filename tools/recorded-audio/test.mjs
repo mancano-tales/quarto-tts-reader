@@ -596,17 +596,17 @@ test('what the page hides is neither heard nor sent; navigation is not text; a t
   assert.deepEqual(await heard(`
     <nav id="TOC"><ul><li><a href="#a">Sumário</a></li></ul></nav>
     <div hidden><p>Resposta reservada.</p></div>
-    <div class="callout"><div class="callout-collapse collapse"><p>Recolhido.</p></div></div>
+    <div class="callout"><div class="callout-header"><div class="callout-title-container flex-fill"><span class="screen-reader-only">Note</span>Um aviso</div></div><div class="callout-collapse collapse"><p>Recolhido. <a class="footnote-back" href="#x">↩︎</a></p></div></div>
     <div class="tab-pane"><p>Outra aba.</p></div>
     <table><caption>Título da tabela</caption><tbody><tr><td>1</td></tr></tbody></table>
     <p>* * *</p>`).then(texts => texts.filter(t => /\p{L}/u.test(t))),
-  ['Recolhido.', 'Outra aba.', 'Título da tabela']);
+  ['Um aviso', 'Recolhido.', 'Outra aba.', 'Título da tabela']);
 });
 
 test('listening version: a bracket or a line that says something is read', async () => {
   const says = ['A regra [o §3 foi revogado] mudou.', 'Veja [Tabela p. 3 mostra o caso].', 'O BibTeX não representa bem esses dados.'];
-  const { blocks } = await extract(page(says.map(t => `<p>${t}</p>`).join('') + '<pre class="bibtex"><code>@a{b}</code></pre><p>Texto [Breen, p. 23] e [cap. 2, p. 4].</p>'));
-  assert.deepEqual([...blocks].map(b => b.text), [...says, 'Texto e.']);
+  const { blocks } = await extract(page(says.map(t => `<p>${t}</p>`).join('') + '<pre class="bibtex"><code>@a{b}</code></pre><p>Texto [Breen, p. 23] e [cap. 2, p. 4].</p><p>Baixe os dados (https://example.org/a.csv) ou veja https://example.org.</p>'));
+  assert.deepEqual([...blocks].map(b => b.text), [...says, 'Texto e.', 'Baixe os dados ou veja.']);
 });
 
 test('on demand: a recording that takes long keeps its lock, and never frees the one of another', async () => {

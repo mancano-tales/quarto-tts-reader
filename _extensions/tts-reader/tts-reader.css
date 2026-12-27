@@ -350,6 +350,35 @@ body.tts-click-disabled .tts-readable {
   }
 }
 
+/* A phone: two rows instead of three, and buttons that a thumb can hit. The labels
+   stay for screen readers; the choices are recognisable without them. */
+@media (max-width: 560px) {
+  #tts-reader-bar .tts-group {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  #tts-reader-bar .tts-group > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #tts-reader-bar button,
+  #tts-reader-bar #tts-play {
+    padding: 8px 11px;
+  }
+  #tts-reader-bar select {
+    padding: 7px 4px;
+  }
+  #tts-reader-bar #tts-voice {
+    flex: 1 1 0;
+    max-width: none;
+  }
+}
+
 #tts-reader-bar .tts-opts-open .tts-opts-panel {
   display: block;
 }

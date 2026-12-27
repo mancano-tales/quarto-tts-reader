@@ -13,7 +13,8 @@ const PORTUGUESE = `<h1>O título</h1>
 <p id="first">O leitor diz as palavras do texto em voz alta, e a página não é alterada por uma leitura.</p>
 <p id="second">Este é um dos blocos da página, com os textos em português e uma das vozes do navegador.</p>`;
 
-// A voice that reports each word every 20 ms and remembers what it was asked to say. With window.voiceDown it fails.
+// A voice that reports each word every 20 ms and remembers what it was asked to say. With window.voiceDown it fails;
+// with window.holdAt it stays on that word, so that a slow machine sees the same as a fast one.
 function pretendVoice() {
   const voices = [{ name: 'Test English', lang: 'en-US', localService: true, default: true, voiceURI: 'en' },
     { name: 'Teste Português', lang: 'pt-BR', localService: true, default: false, voiceURI: 'pt' },
@@ -34,6 +35,7 @@ function pretendVoice() {
       let i = -1;
       timer = setInterval(() => {
         if (i === -1) { i = 0; if (u.onstart) u.onstart({}); return; }
+        if (window.holdAt && i > 0 && words[i - 1][0] === window.holdAt) return;
         if (i < words.length) {
           const w = words[i++];
           if (u.onboundary) u.onboundary({ name: 'word', charIndex: w.index, charLength: w[0].length });
@@ -64,11 +66,14 @@ async function open(page, body, lang = 'en') {
   return errors;
 }
 const said = (page) => page.evaluate(() => window.said);
+const hold = (page, word) => page.evaluate((w) => { window.holdAt = w; }, word);
 
 test('reads block after block and leaves the page as it was', async ({ page }) => {
   const errors = await open(page, ENGLISH);
+  await hold(page, 'words');
   await page.locator('#tts-play').click();
-  await expect(page.locator('.tts-word-active').first()).toBeVisible();
+  await expect(page.locator('.tts-word-active')).toHaveText('words');
+  await hold(page, null);
   await expect.poll(async () => (await said(page)).length, { timeout: 15000 }).toBeGreaterThanOrEqual(4);
   expect((await said(page)).map((s) => s.text).slice(0, 3)).toEqual(['The title',
     'The reader says the words of this text, and the page is not changed by it.',
@@ -93,11 +98,12 @@ test('starts at the word that was clicked, and a link still works as a link', as
 test('pauses and goes on near the same word', async ({ page }) => {
   await open(page, ENGLISH);
   await page.locator('#first').hover();
+  await hold(page, 'words');
   await page.locator('#first .tts-word').first().click();
-  // Asked at every frame: each word is lit for a few hundredths of a second.
-  await page.waitForFunction(() => /words/.test(document.querySelector('#first .tts-word-active')?.textContent));
+  await expect(page.locator('#first .tts-word-active')).toHaveText('words');
   await page.locator('#tts-play').click();
   await expect(page.locator('#tts-play')).toHaveText(/Resume/);
+  await hold(page, null);
   const before = (await said(page)).length;
   await page.locator('#tts-play').click();
   await expect.poll(async () => (await said(page)).length).toBe(before + 1);
@@ -125,8 +131,9 @@ test('in English no Portuguese is left in the interface', async ({ page }) => {
 
 test('closing silences it, disarms it, is remembered, and can be undone', async ({ page }) => {
   await open(page, ENGLISH);
+  await hold(page, 'words');
   await page.locator('#tts-play').click();
-  await expect(page.locator('.tts-word-active').first()).toBeVisible();
+  await expect(page.locator('.tts-word-active')).toHaveText('words');
   await page.locator('#tts-close').click();
   await expect(page.locator('#tts-reader-bar')).toBeHidden();
   await expect(page.locator('#tts-reopen')).toBeFocused();
@@ -171,6 +178,7 @@ test('the bar fits a narrow screen and hides no text', async ({ page }) => {
     padding: parseFloat(document.body.style.paddingBottom) }));
   expect(wide).toBeLessThanOrEqual(360);
   expect(padding).toBeGreaterThanOrEqual(bar);
+  expect(bar).toBeLessThan(110);
 });
 
 test('Enter and the arrows on a link inside the text belong to the link', async ({ page }) => {
@@ -198,8 +206,9 @@ test('a voice that fails is tried again, then the reading stops there and says w
 
 test('the state is announced as it is, and the speed set by keyboard is remembered', async ({ page }) => {
   await open(page, ENGLISH);
+  await hold(page, 'words');
   await page.keyboard.press('Alt+KeyP');
-  await expect(page.locator('.tts-word-active').first()).toBeVisible();
+  await expect(page.locator('.tts-word-active')).toHaveText('words');
   await expect(page.locator('#tts-announcer')).toHaveText('Reading');
   await page.keyboard.press('Alt+ArrowUp');
   await expect(page.locator('#tts-announcer')).toHaveText('Speed 1.15×');
@@ -213,8 +222,9 @@ test('the state is announced as it is, and the speed set by keyboard is remember
 test('goes on another day from the same block, and Stop goes back to the top', async ({ page }) => {
   await open(page, ENGLISH);
   await page.locator('#second').hover();
+  await hold(page, 'block');
   await page.locator('#second em').click();
-  await expect(page.locator('#second .tts-word-active').first()).toBeVisible();
+  await expect(page.locator('#second .tts-word-active')).toHaveText('block');
   await page.reload();
   await expect(page.locator('#tts-play')).toHaveText(/Resume/);
   expect(await said(page)).toEqual([]);

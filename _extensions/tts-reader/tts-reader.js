@@ -52,9 +52,10 @@
    * Adding a heading level or a container here without checking its siblings is
    * how both got lost: h2–h5 were listed and h1 forgotten, li and figcaption
    * listed and td/th forgotten. `caption` was the next one, until v2.6.0: Pandoc
-   * uses it for the title of a table that has no cross-reference.
+   * uses it for the title of a table that has no cross-reference. The title of a
+   * callout, a <div>, came with it.
    */
-  var BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, blockquote, li, figcaption, caption, td, th, dt, dd';
+  var BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, blockquote, li, figcaption, caption, td, th, dt, dd, .callout-title-container';
   // A block of only dashes or asterisks has nothing to be said, and waiting for a
   // voice to say it would look like a failure.
   var SAYABLE = /[0-9A-Za-z\u00C0-\u1FFF\u2C00-\uD7FF\uF900-\uFFDC]/;
@@ -317,7 +318,7 @@
    * with the visual half arriving as loose characters. Silence beats nonsense;
    * speaking maths properly is a separate problem, recorded in TODO.md.
    */
-  var ALWAYS_SKIP = '.footnote-ref, .katex, mjx-container, .MathJax, mjx-assistive-mml';
+  var ALWAYS_SKIP = '.footnote-ref, .footnote-back, .callout-title-container > .screen-reader-only, .katex, mjx-container, .MathJax, mjx-assistive-mml';
 
   /*
    * A parenthetical citation can be dropped; a narrative one cannot.
@@ -407,12 +408,13 @@
     ',?\\s' + YEAR + '(?:,\\s' + YEAR + ')*(?:(?:,\\s|:\\s?)(?:pp?\\.|cap\\.|§)?\\s?[\\d–-]+(?:,\\s[\\d–-]+)*)?$');
   var LOCATOR_RE = /^(?:(?:pp?|págs?|caps?|chs?|vol|n)\.\s?|§+\s?|seç(?:ão|ões)\s)[\dxvi.,;:§–‑\s-]*\d[\dxvi.,;:§p–‑\s-]*$/i;
   var URL_RE = /(?:https?:\/\/|www\.|doi:\s?10\.)\S*[^\s.,;:)\]]/gi;
+  var ONLY_URL_RE = /^(?:https?:\/\/|www\.|doi:\s?10\.)\S+$/i;
 
   var LOCATOR_WORDS = /(?:págs?|caps?|chaps?|chapter|seç(?:ão|ões)|sections?|secs?|vols?|figs?|tabs?|notas?|notes?|and)(?![a-z\u00E0-\u00FF])/g;
 
   function isReference(aside) {
     var text = aside.slice(1, -1).replace(/\s+/g, ' ').trim();
-    if (LOCATOR_RE.test(text)) return true;
+    if (LOCATOR_RE.test(text) || ONLY_URL_RE.test(text)) return true;
     // "[Cap.2 §3–§5]", "[Breen, p. 23]"; but "[o §3 foi revogado]" says something.
     if (aside.charAt(0) === '[') {
       return text.length < 40 && /§|\bpp?\.\s?\d/.test(text) &&
@@ -599,7 +601,7 @@
         var table = /^T[HD]$/.test(el.tagName) && el.closest('table');
         if (table && labelsOf(table)) return false;     // the heading row: its names are said in the rows
       }
-      if (el.tagName === 'TR' || el.tagName === 'DIV') return false;
+      if (el.tagName === 'TR' || (el.tagName === 'DIV' && !el.matches(BLOCK_SELECTOR))) return false;
       return ownedTextNodes(el).some(function (n) {
         return n.nodeValue && n.nodeValue.trim().length > 0;
       });

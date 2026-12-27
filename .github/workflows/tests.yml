@@ -14,11 +14,17 @@ concurrency:
 
 jobs:
   render:
-    name: Quarto render, on and off
+    name: Quarto ${{ matrix.quarto }}, on and off
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        quarto: [release, 1.4.557]   # the newest and the oldest supported
     steps:
       - uses: actions/checkout@v7
       - uses: quarto-dev/quarto-actions/setup@v2
+        with:
+          version: ${{ matrix.quarto }}
       - name: The player loads by default, and the switch removes it
         run: |
           node --check _extensions/tts-reader/tts-reader.js
