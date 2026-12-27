@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { extract } from './extract.mjs';
 import { generate } from './generate.mjs';
-import { google, mock, mp3Seconds, split } from './providers.mjs';
+import { azure, google, kokoro, mock, mp3Seconds, split } from './providers.mjs';
 import { makeAudio, serveAudio } from './worker-route.mjs';
 
 const PT = 'A política de educação não é uma escolha do governo, mas uma disputa que envolve os estados e os municípios para definir o papel da União.';
@@ -78,6 +78,58 @@ test('long blocks are split within the request limit without losing a character'
     assert.ok(parts.length > 1);
     assert.equal(parts.join(''), text);
     assert.ok(parts.every(p => Buffer.byteLength(p) <= 4800));
+  }
+});
+
+test('Azure: key in the header, text escaped, waits when told to slow down, own monthly ceiling', async t => {
+  const s = sandbox(t), seen = [], waits = [];
+  const fetchImpl = async (url, o) => {
+    seen.push({ url, ...o });
+    return seen.length === 1 ? new Response('devagar', { status: 429, headers: { 'Retry-After': '7' } }) : new Response(mp3);
+  };
+  const provider = azure('segredo', 'brazilsouth', { fetchImpl, patience: 1, wait: async ms => waits.push(ms) });
+  await generate({ files: [s.html('a.html', `<p>${PT} A &amp; B</p>`)], out: s.out, provider, send: true, ...quiet });
+  assert.deepEqual(waits, [7000]);
+  assert.equal(seen[1].headers['Ocp-Apim-Subscription-Key'], 'segredo');
+  assert.ok(!(seen[1].url + seen[1].body).includes('segredo'));
+  assert.ok(seen[1].url.startsWith('https://brazilsouth.tts.speech.microsoft.com/') && seen[1].body.includes('A &amp; B</voice>'));
+  const m = JSON.parse(readFileSync(join(s.out, 'posts/x.json'), 'utf8')), clip = Object.values(m.clips)[0];
+  assert.ok(m.label === 'Azure FranciscaNeural' && clip.src.startsWith('pt-BR-FranciscaNeural/') && Math.abs(clip.d - 2.4) < 1e-6);
+  assert.deepEqual(Object.values(JSON.parse(readFileSync(join(s.out, 'state.json'), 'utf8')).usage), [{ 'azure-neural': PT.length + ' A &amp; B'.length }]);
+  const never = azure('k', 'eastus', { fetchImpl: () => assert.fail('enviou') });
+  await assert.rejects(generate({ files: [s.html('b.html', `<p>${EN}</p>`)], out: s.out, provider: never, limit: 10, send: true, ...quiet }), /teto mensal/);
+  assert.throws(() => never.tierOf('pt-BR-Thalita:DragonHDLatestNeural'), /cota gratuita/);
+  assert.throws(() => azure('k', 'evil.test/x'), /região/);
+});
+
+test('Kokoro: free on this computer, never silently paid elsewhere, clips kept apart', async t => {
+  const s = sandbox(t), seen = [];
+  const fetchImpl = async (url, o) => { seen.push({ url, ...o, body: JSON.parse(o.body) }); return new Response(mp3); };
+  const files = [s.html('a.html', `<p>${PT}</p><p>${EN}</p>`)];
+  await generate({ files, out: s.out, provider: kokoro({ fetchImpl }), send: true, ...quiet });
+  assert.deepEqual(seen.map(x => [x.url, x.body.voice, x.headers.Authorization]), [
+    ['http://localhost:8880/v1/audio/speech', 'pf_dora', undefined], ['http://localhost:8880/v1/audio/speech', 'af_heart', undefined]]);
+  const m = JSON.parse(readFileSync(join(s.out, 'posts/x.json'), 'utf8'));
+  assert.ok(Object.values(m.clips).every(c => c.src.startsWith('kokoro/')));
+  const paid = kokoro({ url: 'https://voz.test/v1/', model: 'a/b', apiKey: 'k', fetchImpl });
+  const ask = limit => generate({ files, out: s.out, provider: paid, voices: { pt: 'x', en: undefined }, limit, send: true, ...quiet });
+  await assert.rejects(ask(), /--max-chars/);
+  await assert.rejects(ask(10), /teto mensal/);
+  assert.equal(seen.length, 2);
+  await ask(1000);
+  assert.deepEqual([seen.length, seen[2].url, seen[2].headers.Authorization, seen[2].body.model], [3, 'https://voz.test/v1/audio/speech', 'Bearer k', 'a/b']);
+  let tries = 0;
+  const off = kokoro({ fetchImpl: async () => { tries++; throw new TypeError('fetch failed'); } });
+  await assert.rejects(generate({ files, out: join(s.dir, 'off'), provider: off, send: true, ...quiet }), /sem gravação/);
+  assert.equal(tries, 1);
+  for (const bad of ['../x', 'a/b', '']) assert.throws(() => paid.tierOf(bad), /inválido/);
+});
+
+test('every provider splits long blocks without losing a character', () => {
+  const text = (PT + ' ').repeat(80);
+  for (const p of [azure('k', 'eastus'), kokoro()]) {
+    const parts = p.split(text);
+    assert.ok(parts.length > 1 && parts.join('') === text && parts.every(x => x.length <= 3000));
   }
 });
 
@@ -316,6 +368,15 @@ test('on demand: ceiling, bad input and provider failure never leave a broken cl
   assert.equal(r.status, 502);
   assert.ok(!(await r.text()).includes('segredo'));
   assert.deepEqual([...bucket.m.keys()].map(k => k.split('/')[0]), ['usage']);
+});
+
+test('on demand: another provider uses its own voice, count and folder, and Google\'s menu does not apply', async () => {
+  const bucket = fakeBucket();
+  const provider = azure('k', 'eastus', { fetchImpl: async () => new Response(mp3) });
+  const ask = extra => makeAudio(post({ text: PT, lang: 'pt', ...extra }), { user: OWNER, bucket, provider });
+  assert.ok((await (await ask()).json()).src.startsWith('live/pt-BR-FranciscaNeural/'));
+  assert.equal((await ask({ voice: 'Kore' })).status, 422);
+  assert.equal(JSON.parse(bucket.m.get([...bucket.m.keys()].find(k => k.startsWith('usage/'))))['azure-neural'], PT.length);
 });
 
 test('on demand: simultaneous requests all count', async () => {
