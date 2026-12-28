@@ -39,6 +39,26 @@ jobs:
           printf -- '---\ntitle: Slides\nformat: revealjs\nfilters: [tts-reader]\n---\n\n## One\n\nText.\n' > slides.qmd
           quarto render slides.qmd
           test "$(grep -c tts-reader slides.html || true)" = 0
+      - name: Options grouped under extensions, and the prefixed ones win
+        run: |
+          printf -- '---\ntitle: Grouped\nformat: html\nfilters: [tts-reader]\nextensions:\n  tts-reader:\n    enabled: %s\n    skip: "#a"\n    audio: audio/\n    live: /api/tts\n    voices: Kore\n---\n\nText.\n' true > on.qmd
+          sed 's/enabled: true/enabled: false/' on.qmd > off.qmd
+          has() { grep -c "$1" "$2" || true; }
+          quarto render on.qmd
+          test "$(has 'name="tts-reader-skip" content="#a"' on.html)" = 1
+          test "$(has 'name="tts-reader-audio" content="./audio/" data-page="on" data-live="/api/tts" data-voices="Kore"' on.html)" = 1
+          quarto render on.qmd -M tts-reader-enabled=false
+          test "$(has '<script[^>]*tts-reader' on.html)" = 0
+          quarto render off.qmd
+          test "$(has '<script[^>]*tts-reader' off.html)" = 0
+          quarto render off.qmd -M tts-reader-enabled=true
+          test "$(has '<script[^>]*tts-reader' off.html)" = 1
+      - name: Editor files
+        run: |
+          node -e 'JSON.parse(require("fs").readFileSync("_extensions/tts-reader/_snippets.json"))'
+          for name in $(grep -oE "(option|text)\((doc\.)?meta, '[a-z]+'" _extensions/tts-reader/tts-reader.lua | grep -oE "[a-z]+'$" | tr -d "'" | sort -u); do
+            grep -q "^  $name:" _extensions/tts-reader/_schema.yml || { echo "::error::$name is missing in _schema.yml"; exit 1; }
+          done
       - name: One version number
         run: |
           version=$(sed -n 's/^version: *//p' _extensions/tts-reader/_extension.yml)

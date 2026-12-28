@@ -1,0 +1,39 @@
+# What the extension accepts, for editors with Quarto Wizard: completion, hover help and checks.
+# https://m.canouil.dev/quarto-wizard/reference/schema-specification.html
+$schema: https://m.canouil.dev/quarto-wizard/assets/schema/v2/extension-schema.json
+
+options:
+  enabled:
+    type: boolean
+    default: true
+    description: "Whether the page gets the player. Set to false to render without it."
+  skip:
+    type: string
+    description: "CSS selector of what is seen and not heard."
+    examples:
+      - "#appendix, .sidebar-note"
+  audio:
+    type: string
+    description: "Address of the recordings. A relative address counts from the root of the site."
+    examples:
+      - "audio/"
+  live:
+    type: string
+    description: "Only for sites behind a login: address, on the same site, that records missing paragraphs on demand. Needs 'audio'."
+    examples:
+      - "/api/tts"
+  voices:
+    type: string
+    description: "Voices that the 'live' address offers in the menu, separated by commas. Needs 'live'."
+    examples:
+      - "Kore (female), Charon (male)"
+
+attributes:
+  _any:
+    tts:
+      type: string
+      description: "What is said in place of this text. The page shows the original."
+
+classes:
+  tts-skip:
+    description: "Seen on the page and not read aloud."

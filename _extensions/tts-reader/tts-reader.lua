@@ -29,10 +29,28 @@
 
   `tts-reader-skip`, also optional: a CSS selector of what is not heard on these
   pages. The listening rules themselves live in tts-reader.js.
+
+  Every option has two spellings: `tts-reader-audio: audio/` and, since v2.7.0,
+  `audio: audio/` under `extensions: tts-reader:`, the only place where editors
+  with Quarto Wizard look (see _schema.yml). The first one wins, because it is the
+  one that `-M` on the command line can write: the switch must obey it.
 ]]
 
+local function option(meta, name)
+  local value = meta['tts-reader-' .. name]
+  if value ~= nil then return value end
+  local group = type(meta.extensions) == 'table' and meta.extensions['tts-reader']
+  if type(group) == 'table' then return group[name] end
+end
+
+-- The option as text; '' when it is not there.
+local function text(meta, name)
+  local value = option(meta, name)
+  return value ~= nil and pandoc.utils.stringify(value) or ''
+end
+
 local function is_enabled(meta)
-  local flag = meta['tts-reader-enabled']
+  local flag = option(meta, 'enabled')
   if flag == nil then return true end
   -- Booleans arrive as pandoc.Bool; -M on the command line arrives as a string.
   -- stringify handles both, so we do not have to care which one this is.
@@ -47,8 +65,7 @@ end
 -- Announce the recordings: the base address, plus this page's path inside the
 -- project without extension ("posts/Arretche2002"), which names its manifest.
 local function announce_audio(meta)
-  if meta['tts-reader-audio'] == nil then return end
-  local base = pandoc.utils.stringify(meta['tts-reader-audio'])
+  local base = text(meta, 'audio')
   if base == '' then return end
 
   local input = quarto.doc.input_file
@@ -65,10 +82,10 @@ local function announce_audio(meta)
     base = offset .. '/' .. base
   end
 
-  local live = meta['tts-reader-live'] and pandoc.utils.stringify(meta['tts-reader-live']) or ''
+  local live = text(meta, 'live')
   if live ~= '' then live = string.format(' data-live="%s"', attribute(live)) end
   -- "Kore (feminina), Charon (masculina)": the voices that server offers in the menu.
-  local voices = meta['tts-reader-voices'] and pandoc.utils.stringify(meta['tts-reader-voices']) or ''
+  local voices = text(meta, 'voices')
   if live ~= '' and voices ~= '' then live = live .. string.format(' data-voices="%s"', attribute(voices)) end
 
   quarto.doc.include_text('in-header', string.format(
@@ -81,14 +98,14 @@ function Pandoc(doc)
 
   quarto.doc.add_html_dependency({
     name = 'tts-reader',
-    version = '2.6.0',
+    version = '2.7.0',
     scripts = { { path = 'tts-reader.js', attribs = { defer = 'true' } } },
     stylesheets = { 'tts-reader.css' }
   })
 
   announce_audio(doc.meta)
 
-  local skip = doc.meta['tts-reader-skip'] and pandoc.utils.stringify(doc.meta['tts-reader-skip']) or ''
+  local skip = text(doc.meta, 'skip')
   if skip ~= '' then
     quarto.doc.include_text('in-header', string.format('<meta name="tts-reader-skip" content="%s">', attribute(skip)))
   end

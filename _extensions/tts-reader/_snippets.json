@@ -1,0 +1,27 @@
+{
+  "Read-aloud player": {
+    "prefix": "player",
+    "body": ["filters:", "  - tts-reader"],
+    "description": "Add the read-aloud player (front matter or _quarto.yml)."
+  },
+  "Read-aloud player with recordings": {
+    "prefix": "player-recorded",
+    "body": ["filters:", "  - tts-reader", "extensions:", "  tts-reader:", "    audio: ${1:audio/}"],
+    "description": "Add the player and say where the recordings are."
+  },
+  "Say it another way": {
+    "prefix": "say",
+    "body": ["[${1:7.3 p.p.}]{tts=\"${2:seven point three percentage points}\"}"],
+    "description": "Show one text and say another."
+  },
+  "Say a block another way": {
+    "prefix": "say-block",
+    "body": ["::: {tts=\"${1:What the table shows, in a sentence.}\"}", "$0", ":::"],
+    "description": "Say a sentence in place of a whole block, such as a table."
+  },
+  "Seen, not heard": {
+    "prefix": "skip",
+    "body": ["::: {.tts-skip}", "$0", ":::"],
+    "description": "A block that the player leaves out."
+  }
+}
