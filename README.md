@@ -1,6 +1,6 @@
 # tts-reader
 
-A read-aloud player for Quarto HTML documents. Click any word and it reads from there, lighting each word as it is spoken.
+A read-aloud player for Quarto HTML documents. Click any word and it reads from there, lighting each word as it is spoken when the voice allows it, and the paragraph when it does not.
 
 **[Try it on the project's page](https://tales.mancano.org/quarto-tts-reader/)**, which reads itself, or on the [example document](https://tales.mancano.org/quarto-tts-reader/example.html).
 
@@ -111,7 +111,7 @@ The shortcuts use `Alt` because screen readers take single letters for themselve
 | To set up | Nothing | A key of your own | A program, about 1 GB |
 | Cost | Nothing | Free up to a monthly limit | Nothing |
 | Languages | Those of the browser | Portuguese and English | Portuguese and English |
-| Highlights | Each word, when the voice reports it; otherwise the paragraph | The sentence; each word with some Google voices | The sentence |
+| Highlights | Each word with voices that report it (device voices, Edge's Natural); the paragraph with those that do not, such as Chrome's "Google" voices | The sentence; each word with some Google voices | The sentence |
 | Phone with the screen locked | Stops | Designed to keep playing | Designed to keep playing |
 
 The player picks the best browser voice for the language of the text. Microsoft Edge has the most natural ones, called "Natural".
@@ -147,7 +147,7 @@ The automatic tests use a pretend voice: they check what is said and highlighted
 
 ### Known limits
 
-- **Highlighting depends on the voice.** Browser voices that do not report each word shade the whole paragraph instead.
+- **Highlighting depends on the voice.** Browser voices that do not report each word, such as Chrome's "Google" voices, shade the whole paragraph instead. Choosing another voice, or "Only voices on this device" in Chrome, brings the word back.
 - **Pausing is approximate** with browser voices, because the browsers' own pause is unreliable. You may hear a word twice.
 - **A voice can fail.** The player tries again, then pauses and says so. It does not jump over text in silence.
 - **Formulas are not read.**
