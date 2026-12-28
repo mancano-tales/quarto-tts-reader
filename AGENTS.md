@@ -89,7 +89,7 @@
 
 ---
 
-## Estado atual do projeto (versão de 2026-12-27, v2.6.0)
+## Estado atual do projeto (versão de 2026-12-28, v2.7.0)
 
 > **Esta seção é a única fonte de verdade sobre a concepção ATUAL da extensão.** Mudanças de desenho são registradas aqui com a data. Qualquer coisa em conflito com esta seção (o `NEWS.md` aposentado, o `TODO.md`, comentários velhos) é documentação histórica, não orientação.
 
@@ -97,6 +97,7 @@
 - **Procedência**: o código nasceu como bloco `{=html}` dentro de um capítulo da dissertação de mestrado do autor (`Mancano2026-MA-Thesis`, capítulo `0102`) e foi extraído para cá em 2026-07-26. Passou por quatro rodadas de auditoria cruzada entre agentes de IA antes da extração; os defeitos encontrados estão no `NEWS.md` aposentado (`repo-governance/deprecated/`) e a maioria virou comentário explicativo no ponto do código onde importa. **Não "limpe" esses comentários** — eles são a razão de o código não ter voltado a quebrar.
 - **Idioma do que é público** (2026-12-27, para o público do Quarto; sugestão das revisões): interface em inglês e português, seguindo a língua **do texto**; README, guia, exemplo, página e mensagens das ferramentas em inglês. Português fica para governança, commits e PRs. Texto novo da interface entra nas duas línguas da tabela `UI`.
 - **Superfície pública**: cinco metadados. `tts-reader-enabled` (default **`true`** desde a v2.0.0; passe `false` como kill switch de publicação) e, desde a v2.4.0, quatro opcionais: `tts-reader-audio` (endereço das gravações) e `tts-reader-live` (servidor da mesma origem que grava sob demanda, só atrás de login) e `tts-reader-skip` (seletor CSS do que não se ouve). `tts-reader-voices` lista as vozes que o servidor de `tts-reader-live` oferece no menu. No documento, `tts="…"` e `.tts-skip` corrigem a versão para ouvir. A extensão não altera o documento; carrega JS e CSS e, com `tts-reader-audio`, uma tag `<meta>`.
+- **Quarto Wizard** (v2.7.0; pedido do catálogo `mcanouil/quarto-extensions`, 2026-12-28): `_schema.yml` e `_snippets.json` dão completar, ajuda e checagem no editor. O Wizard só lê opções em `extensions: tts-reader:`, então cada opção tem duas grafias, lidas por `option()` no Lua; a com prefixo vence, porque é a que o `-M` escreve. Opção nova entra no Lua, no `_schema.yml` e no README.
 - **Voz gravada** (v2.4.0, `tools/recorded-audio/`): cada gravação é ligada ao parágrafo pelo hash do texto falado, calculado por `textKey` no próprio player; o gerador **executa** o `tts-reader.js` em vez de imitá-lo. Mudar `textKey`, `wrapWords`, `DEFAULT_OPTS`, `ALWAYS_SKIP` ou as regras da versão para ouvir invalida as gravações existentes. A chave do provedor nunca vai para a página, o JS nem o git. Sem tempos medidos (vozes Chirp), destaca-se a frase, nunca a palavra.
 - **Serviços de voz** (autor, 2026-12-27): Google (padrão), Azure e vozes locais (Piper e Kokoro, `local-voices.py`, sem Docker), em `providers.mjs`. O servidor local recusa pedido de página da web. Provedor novo traz `tierOf`, `split`, `billable` e `voices`; sem cota grátis conhecida, só grava com `--max-chars`. A API de voz da OpenAI ficou de fora: é desligada em 2027-01-06.
 - **Celular bloqueado** (v2.5.0; autor, 2026-12-24): com a voz gravada, os próximos 2 minutos já ficam na memória, porque o celular pode cortar a rede da página, e a tela de bloqueio ganha controles (Media Session). A troca de bloco acontece dentro do `onended`, no mesmo `<audio>` e sem espera: um `setTimeout` ali deixaria o celular suspender a página. Fora da vista, num aparelho de toque, a falha do Google não passa para a voz do navegador, que para ali: o player tenta mais três vezes e pausa.
@@ -185,6 +186,8 @@ Nenhum agente aqui ouve. Os testes provam o que é mandado à voz, o que acende 
 quarto-tts-reader/
 ├── _extensions/tts-reader/
 │   ├── _extension.yml     # metadados; contributes: filters
+│   ├── _schema.yml        # opções, atributo e classe, para o Quarto Wizard
+│   ├── _snippets.json     # trechos prontos, para o Quarto Wizard
 │   ├── tts-reader.lua     # os guardas, o interruptor e a injeção dos assets
 │   ├── tts-reader.js      # o player
 │   └── tts-reader.css     # destaques e barra de controles
