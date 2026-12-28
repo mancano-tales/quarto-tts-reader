@@ -21,6 +21,7 @@
   <a class="name" href="#start">tts-reader</a>
   <nav aria-label="Page">
     <a href="#install">Install</a>
+    <a href="#controls">Controls</a>
     <a href="#voices">Voices</a>
     <a href="#record">Set up a voice</a>
     <a href="example.html">Example</a>
@@ -33,7 +34,7 @@
     <h1><span>Click</span> <span>any</span> <span>word.</span> <span>It</span> <span>reads</span> <span>from</span> <span>there.</span></h1>
     <div class="hero-below">
       <div>
-        <p>tts-reader is a free <a href="https://quarto.org">Quarto</a> extension that reads HTML documents aloud and highlights the text as it goes. It uses the voice that each reader’s browser already has, so there is no account and no API key. This page has it: try it here.</p>
+        <p>tts-reader is a free <a href="https://quarto.org">Quarto</a> extension that reads HTML documents aloud and lights up the text as it goes: the word being said with most voices, the whole paragraph with the rest (<a href="#lights">which ones</a>). It uses the voice that each reader’s browser already has, so there is no account and no API key. This page has it: try it here.</p>
         <p class="actions tts-skip"><button id="read" class="primary" type="button">Read this page to me</button> <a href="#install">Add it to your site</a> <a href="#samples">Hear the recorded voices</a></p>
         <p id="mute" class="tts-skip" hidden>This browser has no voice of its own, so the player is hidden. You can still listen to the <a href="#samples">recorded samples</a> below.</p>
       </div>
@@ -77,6 +78,43 @@ Seen, not heard.
     </div>
   </section>
 
+  <section id="controls">
+    <h2>What each control does</h2>
+    <p class="lead">The bar sits at the foot of the page. Speed, voice, options and the place where you stopped are remembered in your own browser, and nowhere else.</p>
+    <div class="kinds controls">
+      <article>
+        <h3>On the bar</h3>
+        <dl>
+          <div><dt>▶ Play, Pause</dt><dd>Starts at the top, or where you stopped last time. <kbd>Alt</kbd> + <kbd>P</kbd>.</dd></div>
+          <div><dt>⏮ ⏭ Previous, next</dt><dd>One paragraph back or forward. Headings, list items and table cells count as paragraphs. <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>←</kbd> or <kbd>→</kbd>.</dd></div>
+          <div><dt>⏹ Stop</dt><dd>Stops and goes back to the top. <kbd>Alt</kbd> + <kbd>.</kbd></dd></div>
+          <div><dt>Speed</dt><dd>From 0.75× to 2×. <kbd>Alt</kbd> + <kbd>↓</kbd> or <kbd>↑</kbd>.</dd></div>
+          <div><dt>× Close</dt><dd>Hides the player and silences it. A small ▶ in the corner brings it back.</dd></div>
+        </dl>
+      </article>
+      <article>
+        <h3>Choosing the voice</h3>
+        <dl>
+          <div><dt>Lang</dt><dd>Narrows the Voice menu to one language. It starts on the language of the page; <em>All</em> lists every voice.</dd></div>
+          <div><dt>Voice</dt><dd>The voices this browser has, best first. Those marked “online” send the text to the company that makes them. <em>Recorded</em> appears when the author recorded the page.</dd></div>
+          <div><dt>Only voices on this device</dt><dd>In the ⚙ menu. Hides the online voices, so the text never leaves the computer. It also hides Edge’s Natural voices, which are online.</dd></div>
+          <div><dt>Start at the word I click</dt><dd>In the ⚙ menu. Turn it off to select and copy text without starting the reader.</dd></div>
+          <div><dt>From the keyboard</dt><dd><kbd>Tab</kbd> into the text, <kbd>↑</kbd> <kbd>↓</kbd> to choose the paragraph, <kbd>Enter</kbd> to read from there.</dd></div>
+        </dl>
+      </article>
+      <article>
+        <h3>What is read: the ⚙ menu</h3>
+        <dl>
+          <div><dt>Adapt for listening</dt><dd>Leaves out page numbers, web addresses and BibTeX, and reads simple tables one row at a time. Off, the rest of the page is read as printed.</dd></div>
+          <div><dt>Citations</dt><dd>Off at first: “(Silva &amp; Souza, 2019)” is not read. “Silva and Souza (2019) argue” always is.</dd></div>
+          <div><dt>Parentheses</dt><dd>Other asides in brackets.</dd></div>
+          <div><dt>Tables, Captions</dt><dd>Table cells, and the text under figures and tables.</dd></div>
+          <div><dt>Footnotes</dt><dd>The notes at the end of the page.</dd></div>
+        </dl>
+      </article>
+    </div>
+  </section>
+
   <section id="voices">
     <h2>Three kinds of voice</h2>
     <p class="lead">Start with the first, which is already there. For a more natural one, record the page in English or Portuguese: you do it once, and visitors hear the recording.</p>
@@ -86,7 +124,7 @@ Seen, not heard.
         <p>Nothing to set up. Microsoft Edge has the best ones.</p>
         <dl>
           <div><dt>Costs</dt><dd>Nothing.</dd></div>
-          <div><dt>Lights up</dt><dd>Each word, when the voice reports it. Otherwise the whole paragraph.</dd></div>
+          <div><dt>Lights up</dt><dd>Each word, with voices that report where each word starts. The whole paragraph with those that do not, such as Chrome’s “Google” voices. <a href="#lights">Which is which</a>.</dd></div>
           <div><dt>Your text goes</dt><dd>Nowhere with a voice on the device. Voices marked “online” send it to the company that makes them, and the reader can leave them out.</dd></div>
           <div><dt>Phone locked</dt><dd>Stops.</dd></div>
         </dl>
@@ -111,6 +149,17 @@ Seen, not heard.
           <div><dt>Phone locked</dt><dd>Designed to keep playing, with lock-screen controls.</dd></div>
         </dl>
       </article>
+    </div>
+
+    <div id="lights" class="split under">
+      <div>
+        <h3>Word by word, or paragraph by paragraph</h3>
+        <p>The sound is the same either way. What changes is what lights up, and that depends on the voice, not on the page.</p>
+      </div>
+      <div>
+        <p>A word can only be lit when the voice tells the browser where each word starts. Voices installed on the device usually do, and so do Edge’s “Natural” voices. Chrome’s “Google” voices do not: they are made on Google’s servers and arrive as sound alone. With them, and with any other voice that stays silent about its words, the player shades the whole paragraph, so that you still see where it is.</p>
+        <p><strong>To get the word back</strong>, choose a voice without “Google” in its name in the Voice menu. In Chrome, ticking <em>Only voices on this device</em> in the ⚙ menu does the same. Recordings light the sentence, and each word with some Google voices.</p>
+      </div>
     </div>
 
     <div id="samples" class="tts-skip">
@@ -262,6 +311,7 @@ export AZURE_SPEECH_REGION=brazilsouth</code></pre>
       <p><strong>It is not a screen reader.</strong> People who use NVDA, JAWS or VoiceOver already have a better one, and can close the player.</p>
       <p><strong>It does not read slides</strong>, PDF or Word: on those outputs it does nothing.</p>
       <p><strong>It does not read formulas</strong> drawn by MathJax or KaTeX.</p>
+      <p><strong>Word highlighting depends on the voice.</strong> With Chrome’s “Google” voices and others that do not report their words, the whole paragraph is lit. <a href="#lights">How to choose one that does</a>.</p>
       <p><strong>Pausing is approximate</strong> with browser voices. You may hear a word twice when you resume.</p>
       <p><strong>It collects nothing.</strong> There is no tracking and no cookie. The speed, the voice and the place where you stopped stay in the reader’s own browser.</p>
       <p><strong>The buttons are in English or Portuguese</strong>, following the text. It reads any language that the browser has a voice for.</p>
