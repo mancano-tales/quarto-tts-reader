@@ -59,7 +59,7 @@ None is required. They go in the document or in `_quarto.yml`.
 | `tts-reader-live` | none | Only for sites behind a login: address that records missing paragraphs on demand. Needs `tts-reader-audio` |
 | `tts-reader-voices` | none | Voices that address offers in the menu, such as `"Kore (female), Charon (male)"`. Needs `tts-reader-live` |
 
-They can also be written together, without the prefix:
+In a single document, they can also be written together, without the prefix:
 
 ```yaml
 extensions:
@@ -69,6 +69,9 @@ extensions:
 ```
 
 This is the form that [Quarto Wizard](https://m.canouil.dev/quarto-wizard/), an extension for VS Code and Positron, completes, explains and checks as you type. It also offers snippets for the markup below. If an option is written both ways, the one with the prefix wins.
+
+> [!IMPORTANT]
+> In `_quarto.yml`, use the names with the prefix. Quarto does not merge `extensions:`: a page that has its own, even for another extension, ignores the whole group of `_quarto.yml`, including `enabled: false`.
 
 ## In the text
 

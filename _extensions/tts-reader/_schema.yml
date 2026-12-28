@@ -6,7 +6,7 @@ options:
   enabled:
     type: boolean
     default: true
-    description: "Whether the page gets the player. Set to false to render without it."
+    description: "Whether the page gets the player. Set to false to render without it. For a whole site, write tts-reader-enabled: false in _quarto.yml instead."
   skip:
     type: string
     description: "CSS selector of what is seen and not heard."
