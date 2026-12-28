@@ -53,10 +53,16 @@ jobs:
           test "$(has '<script[^>]*tts-reader' off.html)" = 0
           quarto render off.qmd -M tts-reader-enabled=true
           test "$(has '<script[^>]*tts-reader' off.html)" = 1
+          sed 's/live: .*/live: false/; s/skip: .*/skip: false/' on.qmd > no.qmd
+          quarto render no.qmd
+          test "$(has 'name="tts-reader-audio"' no.html)" = 1
+          test "$(has 'data-live\|name="tts-reader-skip"' no.html)" = 0
       - name: Editor files
         run: |
           node -e 'JSON.parse(require("fs").readFileSync("_extensions/tts-reader/_snippets.json"))'
-          for name in $(grep -oE "(option|text)\((doc\.)?meta, '[a-z]+'" _extensions/tts-reader/tts-reader.lua | grep -oE "[a-z]+'$" | tr -d "'" | sort -u); do
+          names=$(grep -oE "(option|text)\((doc\.)?meta, '[a-z]+'" _extensions/tts-reader/tts-reader.lua | grep -oE "[a-z]+'$" | tr -d "'" | sort -u)
+          test "$(echo $names)" = 'audio enabled live skip voices'
+          for name in $names; do
             grep -q "^  $name:" _extensions/tts-reader/_schema.yml || { echo "::error::$name is missing in _schema.yml"; exit 1; }
           done
       - name: One version number

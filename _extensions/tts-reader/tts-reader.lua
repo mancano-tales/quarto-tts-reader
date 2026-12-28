@@ -33,7 +33,9 @@
   Every option has two spellings: `tts-reader-audio: audio/` and, since v2.7.0,
   `audio: audio/` under `extensions: tts-reader:`, the only place where editors
   with Quarto Wizard look (see _schema.yml). The first one wins, because it is the
-  one that `-M` on the command line can write: the switch must obey it.
+  one that `-M` on the command line can write: the switch must obey it. The second
+  is for single pages: Quarto does not merge `extensions:`, so a page that has the
+  key, for any extension, loses the whole group of _quarto.yml.
 ]]
 
 local function option(meta, name)
@@ -43,10 +45,10 @@ local function option(meta, name)
   if type(group) == 'table' then return group[name] end
 end
 
--- The option as text; '' when it is not there.
+-- The option as text; '' when it is not there or is `false`, which turns it off.
 local function text(meta, name)
   local value = option(meta, name)
-  return value ~= nil and pandoc.utils.stringify(value) or ''
+  return value and pandoc.utils.stringify(value) or ''
 end
 
 local function is_enabled(meta)
