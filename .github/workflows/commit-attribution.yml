@@ -1,8 +1,8 @@
 name: Commit attribution
 
-# Every non-merge commit must carry an "Agent:" trailer (AGENTS.md, "Registro de cada rodada").
+# Every non-merge commit must carry an "Agent:" trailer (AGENTS.md, "Regras de trabalho").
 # On pull requests the check fails the PR; on pushes to main it only reports, since the push already happened.
-# Plan: repo-governance/plan/2026-09-28_Plano_Limpeza_Coordenacao_Agentes_e_Fim_do_NEWS.md (D2).
+# Pull requests from forks are exempt: the trailer is only for the author's own agents.
 
 on:
   pull_request:
@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   agent-trailer:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
