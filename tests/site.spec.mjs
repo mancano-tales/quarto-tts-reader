@@ -46,5 +46,14 @@ test('one set of instructions at a time, by click or by arrow', async ({ page })
 
 test('nothing leaves a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 340, height: 640 });
+  await expect(page.locator('#tts-voice')).toBeHidden();
+  await page.getByRole('button', { name: 'Reading options' }).click();
+  await expect(page.locator('#tts-voice')).toBeVisible();
+  await page.locator('#tts-reader-bar summary', { hasText: 'Reading' }).click();
+  await expect(page.getByLabel('Adapt for listening')).toBeChecked();
+  const panel = await page.locator('.tts-opts-panel').boundingBox();
+  expect(panel.x).toBeGreaterThanOrEqual(0);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(340);
+  expect(panel.y).toBeGreaterThanOrEqual(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(340);
 });

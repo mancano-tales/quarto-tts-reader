@@ -39,6 +39,7 @@ function pretendVoice() {
       timer = setInterval(() => {
         if (Date.now() < begins) return;
         if (i === -1) { i = 0; if (u.onstart) u.onstart({}); return; }
+        if (window.waitForWords) return;
         if (window.holdAt && i > 0 && words[i - 1][0] === window.holdAt) return;
         if (i < words.length) {
           const w = words[i++];
@@ -121,7 +122,9 @@ test('the interface follows the language of the text, even when the page declare
   await expect(page.locator('#tts-play')).toHaveText(/Ouvir/);
   await expect(page.locator('#tts-voice option:checked')).toHaveText(/Português/);
   await page.locator('.tts-opts > button').click();
-  await expect(page.locator('.tts-opts-panel')).toContainText('Notas de rodapé');
+  await expect(page.getByLabel('Idioma')).toBeVisible();
+  await page.locator('summary', { hasText: 'Leitura' }).click();
+  await expect(page.getByLabel('Notas de rodapé')).toBeVisible();
 });
 
 test('in English no Portuguese is left in the interface', async ({ page }) => {
@@ -131,6 +134,51 @@ test('in English no Portuguese is left in the interface', async ({ page }) => {
   const words = await page.locator('#tts-reader-bar').evaluate((bar) => bar.textContent + [...bar.querySelectorAll('[title],[aria-label]')]
     .map((el) => el.title + el.getAttribute('aria-label')).join(' '));
   expect(words.replace('Teste Português (pt-BR)', '')).not.toMatch(/[ãõçáéíóú]/i);
+});
+
+test('settings keep keyboard focus and separate content from interaction', async ({ page }) => {
+  await open(page, ENGLISH);
+  const button = page.getByRole('button', { name: 'Reading options' });
+  await expect(page.locator('#tts-lang')).toBeHidden();
+  await button.press('Enter');
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByLabel('Language')).toBeVisible();
+  await page.locator('summary', { hasText: 'Reading' }).press('Space');
+  await expect(page.locator('#tts-voice')).toBeHidden();
+  await page.locator('#tts-opt-listening').uncheck();
+  await page.locator('summary', { hasText: 'Interaction' }).click();
+  await page.locator('#tts-opt-click').uncheck();
+  await page.locator('#tts-opt-click').press('Escape');
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await button.click();
+  await page.locator('#tts-close').click();
+  await page.locator('#tts-reopen').click();
+  await expect(page.locator('.tts-opts-panel')).toBeHidden();
+});
+
+test('paragraph cue follows the probe and gives way to a late word or Stop', async ({ page }) => {
+  await open(page, ENGLISH);
+  await page.evaluate(() => { window.waitForWords = true; });
+  await hold(page, 'The');
+  await page.locator('#tts-play').click();
+  await expect(page.locator('h1')).toHaveClass(/tts-block-active/);
+  const button = page.locator('#tts-options');
+  await expect(button).toHaveAccessibleName(/Paragraph highlighting/);
+  await expect(page.locator('#tts-notice')).toBeHidden();
+  await button.click();
+  await expect(page.locator('#tts-paragraph-help')).toHaveText(/installed on this device/);
+  await expect(page.locator('#tts-voice')).toBeVisible();
+  await page.evaluate(() => { window.waitForWords = false; });
+  await expect(page.locator('.tts-word-active')).toHaveText('The');
+  await expect(page.locator('#tts-paragraph-help')).toBeHidden();
+  await expect(button).toHaveAccessibleName('Reading options');
+  await page.evaluate(() => { window.waitForWords = true; });
+  await page.locator('#tts-stop').click();
+  await page.locator('#tts-play').click();
+  await expect(button).toHaveAccessibleName(/Paragraph highlighting/);
+  await page.locator('#tts-stop').click();
+  await expect(button).toHaveAccessibleName('Reading options');
 });
 
 test('closing silences it, disarms it, is remembered, and can be undone', async ({ page }) => {
@@ -182,7 +230,23 @@ test('the bar fits a narrow screen and hides no text', async ({ page }) => {
     padding: parseFloat(document.body.style.paddingBottom) }));
   expect(wide).toBeLessThanOrEqual(360);
   expect(padding).toBeGreaterThanOrEqual(bar);
-  expect(bar).toBeLessThan(110);
+  expect(bar).toBeLessThan(80);
+});
+
+test('a phone keeps the counter and speed in one row during playback', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await open(page, PORTUGUESE);
+  await hold(page, 'título');
+  await page.locator('#tts-play').click();
+  await expect(page.locator('.tts-word-active')).toHaveText('título');
+  await expect(page.locator('#tts-status')).toHaveText('1/3');
+  const counter = await page.locator('#tts-status').boundingBox();
+  const rate = await page.locator('#tts-rate').boundingBox();
+  expect(counter.y + counter.height).toBeLessThanOrEqual(rate.y + rate.height);
+  expect(counter.width).toBeGreaterThan(30);
+  expect((await page.locator('#tts-reader-bar').boundingBox()).height).toBeLessThan(80);
+  await page.locator('#tts-rate').selectOption('1.25');
+  await expect.poll(async () => (await said(page)).at(-1).rate).toBe(1.25);
 });
 
 test('Enter and the arrows on a link inside the text belong to the link', async ({ page }) => {
@@ -294,10 +358,10 @@ test('hidden text is not read until it is shown; a folded or tabbed one opens', 
 
 test('online voices say so, and can be left out', async ({ page }) => {
   await open(page, ENGLISH);
+  await page.locator('.tts-opts > button').click();
   await page.locator('#tts-lang').selectOption('all');
   await expect(page.locator('#tts-voice option', { hasText: 'Far Away' })).toHaveText('Far Away (fr-FR) · online');
   await page.locator('#tts-voice').selectOption({ label: 'Far Away (fr-FR) · online' });
-  await page.locator('.tts-opts > button').click();
   await page.locator('#tts-opt-local').check();
   await expect(page.locator('#tts-voice option', { hasText: 'Far Away' })).toHaveCount(0);
   await expect(page.locator('#tts-voice option:checked')).toHaveText(/Test English/);

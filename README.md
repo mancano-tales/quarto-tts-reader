@@ -99,7 +99,7 @@ Seen, not heard.
 :::
 ```
 
-Readers can turn all of this off, or have the citations read, in the ⚙ menu.
+Open **⚙ → Reading** to turn off **Adapt for listening** or include citations.
 
 ## Controls
 
@@ -110,8 +110,9 @@ Readers can turn all of this off, or have the citations read, in the ⚙ menu.
 | Previous or next paragraph | ⏮ ⏭ | `Alt` + `Shift` + `←` or `→` |
 | Stop, and go back to the top | ⏹ | `Alt` + `.` |
 | Slower or faster, from 0.75× to 2× | Speed | `Alt` + `↓` or `↑` |
-| Choose language and voice | Lang, Voice | `Tab` to the menus |
-| Choose what is read, and which voices are offered | ⚙ | `Esc` closes it |
+| Choose a language, a voice or device-only voices | ⚙ → Voice | `Tab` to the controls |
+| Choose what is read | ⚙ → Reading | `Enter` or `Space` opens a section |
+| Turn click-to-read on or off | ⚙ → Interaction | `Esc` closes the panel and returns focus to ⚙ |
 | Close the player | × | `Tab` to × |
 
 Speed, voice, options and the place where the reading stopped are remembered in the reader's browser. The buttons are in English or Portuguese, following the text.
@@ -161,7 +162,7 @@ The automatic tests use a pretend voice: they check what is said and highlighted
 
 ### Known limits
 
-- **Highlighting depends on the voice.** Browser voices that do not report each word, such as Chrome's "Google" voices, shade the whole paragraph instead. Choosing another voice, or "Only voices on this device" in Chrome, brings the word back.
+- **Highlighting depends on the voice.** A ¶ beside ⚙ means the player is shading the paragraph while it waits for word positions. Some voices, including Chrome's "Google" voices, never send them. Open **⚙ → Voice** and try a voice installed on your device. The ¶ disappears when the browser reports a word.
 - **Pausing is approximate** with browser voices, because the browsers' own pause is unreliable. You may hear a word twice.
 - **A voice can fail.** The player tries again, then pauses and says so. It does not jump over text in silence.
 - **Formulas are not read.**
