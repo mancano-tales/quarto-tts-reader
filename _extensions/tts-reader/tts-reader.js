@@ -91,15 +91,17 @@
   var UI = {
     en: {
       bar: 'Read aloud controls', play: 'Play', pause: 'Pause', resume: 'Resume', stop: 'Stop',
-      prev: 'Previous block', next: 'Next block', rate: 'Speed', lang: 'Lang', voice: 'Voice',
+      prev: 'Previous block', next: 'Next block', rate: 'Speed', lang: 'Language', voice: 'Voice',
+      paragraph: 'Paragraph highlighting',
+      paragraphHelp: '¶ The voice has not reported individual words. For word highlighting, try a voice installed on this device.',
       close: 'Close the reader', reopen: 'Read this page aloud',
       allLangs: 'All', recording: 'Recorded: ', onDemand: 'made as you listen',
       reading: 'Reading', paused: 'Paused', resuming: 'Resuming', stopped: 'Stopped', rateNow: 'Speed ',
-      menu: 'Reading options', whatToRead: 'Read aloud:',
+      menu: 'Reading options', whatToRead: 'Reading',
       listening: 'Adapt for listening', citations: 'Citations', parens: 'Parentheses',
       tables: 'Tables', captions: 'Captions', footnotes: 'Footnotes',
       citationsNote: 'Narrative citations ("Author (2020) shows…") are always read: the sentence needs its subject.',
-      interaction: 'Interaction:', click: 'Start reading at the word I click',
+      interaction: 'Interaction', click: 'Start reading at the word I click',
       clickNote: 'Turn off to select and copy text without a double-click starting the reader.',
       online: 'online', onlyLocal: 'Only voices on this device',
       onlyLocalNote: 'Voices marked "online" send the text to the company that makes them.',
@@ -109,14 +111,16 @@
     pt: {
       bar: 'Controles da leitura em voz alta', play: 'Ouvir', pause: 'Pausar', resume: 'Continuar', stop: 'Parar',
       prev: 'Bloco anterior', next: 'Próximo bloco', rate: 'Ritmo', lang: 'Idioma', voice: 'Voz',
+      paragraph: 'Destaque por parágrafo',
+      paragraphHelp: '¶ A voz ainda não indicou cada palavra. Para destacar palavra por palavra, experimente uma voz instalada neste aparelho.',
       close: 'Fechar o leitor', reopen: 'Ouvir esta página',
       allLangs: 'Todos', recording: 'Gravada: ', onDemand: 'gerada ao ouvir',
       reading: 'Lendo', paused: 'Leitura pausada', resuming: 'Retomando a leitura', stopped: 'Leitura parada', rateNow: 'Ritmo ',
-      menu: 'Opções de leitura', whatToRead: 'Ler em voz alta:',
+      menu: 'Opções de leitura', whatToRead: 'Leitura',
       listening: 'Adaptar para ouvir', citations: 'Citações', parens: 'Parênteses',
       tables: 'Tabelas', captions: 'Legendas', footnotes: 'Notas de rodapé',
       citationsNote: 'Citações narrativas ("Autor (2020) mostra…") são sempre lidas: sem elas a frase perde o sujeito.',
-      interaction: 'Interação:', click: 'Iniciar a leitura ao clicar numa palavra',
+      interaction: 'Interação', click: 'Iniciar a leitura ao clicar numa palavra',
       clickNote: 'Desligue para selecionar e copiar texto sem que o primeiro clique de um duplo-clique comece a leitura.',
       online: 'on-line', onlyLocal: 'Só vozes deste aparelho',
       onlyLocalNote: 'As vozes marcadas como "on-line" enviam o texto à empresa que as faz.',
@@ -1172,6 +1176,7 @@
   }
 
   function playClip(index, el, text, offset, clip, attempt) {
+    showParagraphMode(false);
     var token = {};
     activeClip = token;
     activeUtterance = null;
@@ -1290,12 +1295,14 @@
       boundaryProbe = setTimeout(function () {
         if (!sawBoundary && isSpeaking && !isPaused && activeUtterance === u) {
           el.classList.add('tts-block-active');
+          showParagraphMode(true);
         }
       }, 800);
     };
 
     u.onboundary = function (ev) {
-      if (ev.name && ev.name !== 'word') return;
+      if (activeUtterance !== u || (ev.name && ev.name !== 'word')) return;
+      if (!sawBoundary) showParagraphMode(false);
       sawBoundary = true;
       if (boundaryProbe) { clearTimeout(boundaryProbe); boundaryProbe = null; }
       el.classList.remove('tts-block-active');
@@ -1427,6 +1434,7 @@
   }
 
   function stop(resetIndex) {
+    showParagraphMode(false);
     if (resetIndex === undefined) resetIndex = true;
     var wasReading = isSpeaking || startTimer !== null;
     isSpeaking = false;
@@ -1591,7 +1599,6 @@
     var status = document.createElement('span');
     status.id = 'tts-status';
     status.className = 'tts-status';
-    left.appendChild(status);
 
     var right = document.createElement('div');
     right.className = 'tts-group';
@@ -1640,13 +1647,13 @@
       if (isSpeaking && !isPaused) startFrom(currentIndex, lastCharIndex);
     });
 
-    right.appendChild(rateLabel);
-    right.appendChild(rate);
-    right.appendChild(langLabel);
-    right.appendChild(lang);
-    right.appendChild(voiceLabel);
-    right.appendChild(voice);
-    right.appendChild(buildOptsMenu());
+    var pace = document.createElement('div');
+    pace.className = 'tts-pace';
+    pace.appendChild(status);
+    pace.appendChild(rateLabel);
+    pace.appendChild(rate);
+    right.appendChild(pace);
+    right.appendChild(buildOptsMenu(langLabel, lang, voiceLabel, voice));
     var close = mkButton('×', ui('close'), function () { setDismissed(true); });
     close.id = 'tts-close';
     right.appendChild(close);
@@ -1744,8 +1751,20 @@
     }
   }
 
+  // Keep the cue between consecutive blocks: the 800 ms probe runs on each
+  // one. A late word, a recording or Stop clears it without touching errors.
+  function showParagraphMode(active) {
+    var help = document.getElementById('tts-paragraph-help');
+    if (!help || help.hidden === !active) return;
+    help.hidden = !active;
+    var button = document.getElementById('tts-options');
+    button.classList.toggle('tts-paragraph', active);
+    button.title = ui('menu') + (active ? ' · ' + ui('paragraph') : '');
+    button.setAttribute('aria-label', button.title);
+  }
+
   /* The ⚙ menu: one checkbox per kind of content that can be left unspoken. */
-  function buildOptsMenu() {
+  function buildOptsMenu(langLabel, lang, voiceLabel, voice) {
     var wrap = document.createElement('div');
     wrap.className = 'tts-opts';
 
@@ -1753,18 +1772,47 @@
       e.stopPropagation();
       var open = wrap.classList.toggle('tts-opts-open');
       toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open && !help.hidden) {
+        voicesSection.open = true;
+        panel.scrollTop = 0;
+      }
     });
+    toggle.id = 'tts-options';
+    toggle.setAttribute('aria-controls', 'tts-options-panel');
     toggle.setAttribute('aria-expanded', 'false');
 
     var panel = document.createElement('div');
+    panel.id = 'tts-options-panel';
     panel.className = 'tts-opts-panel';
     panel.setAttribute('role', 'group');
     panel.setAttribute('aria-label', ui('menu'));
 
-    var title = document.createElement('p');
-    title.className = 'tts-opts-title';
-    title.textContent = ui('whatToRead');
-    panel.appendChild(title);
+    function section(key) {
+      var group = document.createElement('details');
+      group.setAttribute('name', 'tts-reader-options');
+      var title = document.createElement('summary');
+      title.className = 'tts-opts-title';
+      title.textContent = ui(key);
+      group.appendChild(title);
+      panel.appendChild(group);
+      return group;
+    }
+
+    var help = document.createElement('p');
+    help.id = 'tts-paragraph-help';
+    help.className = 'tts-opts-note';
+    help.textContent = ui('paragraphHelp');
+    help.hidden = true;
+    panel.appendChild(help);
+
+    var voicesSection = section('voice');
+    voicesSection.open = true;
+    voicesSection.appendChild(langLabel);
+    voicesSection.appendChild(lang);
+    voicesSection.appendChild(voiceLabel);
+    voicesSection.appendChild(voice);
+
+    var reading = section('whatToRead');
 
     Object.keys(DEFAULT_OPTS).forEach(function (key) {
       var id = 'tts-opt-' + key;
@@ -1782,25 +1830,22 @@
 
       row.appendChild(box);
       row.appendChild(document.createTextNode(' ' + ui(key)));
-      panel.appendChild(row);
+      reading.appendChild(row);
     });
 
     var note = document.createElement('p');
     note.className = 'tts-opts-note';
     note.textContent = ui('citationsNote');
-    panel.appendChild(note);
+    reading.appendChild(note);
 
     /*
-     * Click-to-read lives HERE and not on the bar: the bar already wraps to two
-     * rows on a narrow screen, and this is a set-once preference, not something
+     * Click-to-read lives HERE and not on the bar: space is scarce on a
+     * narrow screen, and this is a set-once preference, not something
      * touched while reading. It is also separated from the checkboxes above by a
      * rule, because it answers a different question — those say what is spoken,
      * this says how reading starts.
      */
-    var clickTitle = document.createElement('p');
-    clickTitle.className = 'tts-opts-title tts-opts-title-second';
-    clickTitle.textContent = ui('interaction');
-    panel.appendChild(clickTitle);
+    var interaction = section('interaction');
 
     var clickRow = document.createElement('label');
     clickRow.setAttribute('for', 'tts-opt-click');
@@ -1815,12 +1860,12 @@
     });
     clickRow.appendChild(clickBox);
     clickRow.appendChild(document.createTextNode(' ' + ui('click')));
-    panel.appendChild(clickRow);
+    interaction.appendChild(clickRow);
 
     var clickNote = document.createElement('p');
     clickNote.className = 'tts-opts-note';
     clickNote.textContent = ui('clickNote');
-    panel.appendChild(clickNote);
+    interaction.appendChild(clickNote);
 
     var localRow = document.createElement('label');
     localRow.setAttribute('for', 'tts-opt-local');
@@ -1837,12 +1882,12 @@
     });
     localRow.appendChild(localBox);
     localRow.appendChild(document.createTextNode(' ' + ui('onlyLocal')));
-    panel.appendChild(localRow);
+    voicesSection.appendChild(localRow);
 
     var localNote = document.createElement('p');
     localNote.className = 'tts-opts-note';
     localNote.textContent = ui('onlyLocalNote');
-    panel.appendChild(localNote);
+    voicesSection.appendChild(localNote);
 
     wrap.appendChild(toggle);
     wrap.appendChild(panel);

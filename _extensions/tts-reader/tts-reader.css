@@ -198,7 +198,8 @@ body.tts-click-disabled .tts-readable {
   transform: translateY(0);
 }
 
-#tts-reader-bar .tts-group {
+#tts-reader-bar .tts-group,
+#tts-reader-bar .tts-pace {
   display: flex;
   flex-wrap: wrap;
   max-width: 100%;
@@ -312,6 +313,22 @@ body.tts-click-disabled .tts-readable {
 }
 
 /* ⚙ menu of what to read aloud */
+#tts-reader-bar #tts-options {
+  position: relative;
+  font-size: 1.2rem;
+  opacity: 1;
+}
+
+/* Reserve no extra width when word timing is missing. */
+#tts-reader-bar .tts-paragraph::after {
+  content: "¶";
+  position: absolute;
+  top: 0;
+  right: 0;
+  color: var(--tts-accent-soft);
+  font: bold 14px/1 var(--tts-mono);
+}
+
 #tts-reader-bar .tts-opts {
   position: relative;
 }
@@ -321,10 +338,12 @@ body.tts-click-disabled .tts-readable {
   position: absolute;
   bottom: calc(100% + 12px);
   right: 0;
-  width: 19rem;
+  width: 21rem;
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 140px);
+  max-height: calc(100dvh - 140px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   box-sizing: border-box;
   padding: 12px 14px;
   background: #17140F;
@@ -343,22 +362,28 @@ body.tts-click-disabled .tts-readable {
   }
   #tts-reader-bar .tts-opts-panel {
     bottom: calc(100% + 8px);
-    left: 16px;
     right: 16px;
-    width: auto;
     max-height: 55vh;
+    max-height: 55dvh;
   }
 }
 
-/* A phone: two rows instead of three, and buttons that a thumb can hit. The labels
+/* A phone: keep playback and speed together, with buttons a thumb can hit. The labels
    stay for screen readers; the choices are recognisable without them. */
 @media (max-width: 560px) {
-  #tts-reader-bar .tts-group {
-    flex: 1 1 100%;
-    flex-wrap: nowrap;
-    gap: 6px;
+  #tts-reader-bar {
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+    gap: 0;
+    justify-content: space-evenly;
   }
-  #tts-reader-bar .tts-group > label {
+  #tts-reader-bar .tts-group {
+    gap: 0;
+  }
+  #tts-reader-bar .tts-dot {
+    display: none;
+  }
+  #tts-reader-bar #tts-play .tts-label,
+  #tts-reader-bar .tts-pace > label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -368,14 +393,37 @@ body.tts-click-disabled .tts-readable {
   }
   #tts-reader-bar button,
   #tts-reader-bar #tts-play {
-    padding: 8px 11px;
+    box-sizing: border-box;
+    justify-content: center;
+    min-width: clamp(39px, 12vw, 44px);
+    min-height: 44px;
+    padding: 4px;
   }
-  #tts-reader-bar select {
-    padding: 7px 4px;
+  /* Keep the entire speed control tappable, even over the block counter. */
+  #tts-reader-bar .tts-pace {
+    position: relative;
   }
-  #tts-reader-bar #tts-voice {
-    flex: 1 1 0;
-    max-width: none;
+  #tts-reader-bar #tts-rate {
+    box-sizing: border-box;
+    padding: 0;
+    height: 44px;
+    width: 5.4em;
+  }
+  #tts-reader-bar #tts-status:not(:empty) ~ #tts-rate {
+    padding-bottom: 14px;
+  }
+  #tts-reader-bar #tts-status {
+    position: absolute;
+    bottom: 4px;
+    width: 100%;
+    text-align: center;
+    font-size: 11px;
+    letter-spacing: normal;
+    pointer-events: none;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
@@ -383,10 +431,18 @@ body.tts-click-disabled .tts-readable {
   display: block;
 }
 
+#tts-reader-bar .tts-opts-panel details {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 #tts-reader-bar .tts-opts-title {
-  margin: 0 0 8px;
+  margin: 0;
+  padding: 14px 0;
+  cursor: pointer;
   font-family: var(--tts-mono);
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--tts-ink-soft);
@@ -394,10 +450,25 @@ body.tts-click-disabled .tts-readable {
 
 /* Second heading in the ⚙ panel, ruled off from the list above it: the
    checkboxes there say what gets SPOKEN, this one says how reading STARTS. */
-#tts-reader-bar .tts-opts-title-second {
-  margin-top: 12px;
-  padding-top: 12px;
+#tts-reader-bar .tts-opts-panel details + details {
   border-top: 1px solid var(--tts-rule);
+}
+
+#tts-reader-bar details[open] > .tts-opts-title,
+#tts-reader-bar #tts-paragraph-help {
+  color: var(--tts-accent-soft);
+}
+
+#tts-reader-bar .tts-opts-title:focus-visible {
+  outline: 2px solid var(--tts-accent-soft);
+}
+
+#tts-reader-bar .tts-opts-panel select {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 38px;
+  margin-bottom: 8px;
 }
 
 #tts-reader-bar .tts-opts-panel label {
@@ -418,8 +489,12 @@ body.tts-click-disabled .tts-readable {
   accent-color: var(--tts-accent);
 }
 
+#tts-reader-bar .tts-opts-panel label[for^="tts-opt-"] {
+  min-height: 34px;
+}
+
 #tts-reader-bar .tts-opts-note {
-  margin: 8px 0 0;
+  margin: 4px 0 12px;
   font-size: 0.8rem;
   line-height: 1.4;
   color: var(--tts-ink-soft);

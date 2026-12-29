@@ -55,7 +55,7 @@ A table is read row by row, as sentences, with the names of the columns.
 
 : Made-up numbers, to show how a table sounds {#tbl-example}
 
-In the ⚙ menu, turn off “Adapt for listening” and play this section again: now everything is read as it is printed.
+Open **⚙ → Reading**, turn off “Adapt for listening” and play this section again. Try moving through the table with Next. You should now hear one cell at a time. Turn the option back on to hear one sentence per row.
 
 ## Text that is folded away
 
@@ -88,7 +88,9 @@ Then the second tab opens, and its text is read too.
 
 ## When the voice cannot do it
 
-Voices marked “online” run on the servers of the company that makes them. Some do not report the words as they say them. Then the whole paragraph is shaded, instead of each word, and the reading goes on.
+Open **⚙ → Voice** and choose a browser voice. Voices marked “online” run on the servers of the company that makes them. Some, like Chrome’s “Google” voices, do not report individual words. Listen to this paragraph with one of those voices. Look for ¶ beside ⚙ and shading across the paragraph. Open ⚙ to read the hint, then try a voice installed on your device. When a word lights up, ¶ should disappear.
+
+Open **⚙ → Interaction** and turn off “Start reading at the word I click”. Press **Esc**. Focus should return to ⚙. Select a few words in this paragraph and check that reading does not start. Turn the option back on when you finish.
 
 If a voice stops answering, the reading pauses where it is and a notice says so. It never jumps over text in silence.
 
