@@ -4,7 +4,7 @@
 /_book/
 /_freeze/
 *_files/
-# example.qmd vive na RAIZ do repositorio (ver o gotcha no CLAUDE.md), entao o
+# example.qmd vive na RAIZ do repositorio (ver o gotcha no AGENTS.md), entao o
 # artefato gerado e /example.html. As regras antigas apontavam para example/,
 # a subpasta que deixou de existir, e o arquivo ficou rastreavel sem que
 # ninguem notasse.

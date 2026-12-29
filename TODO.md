@@ -6,8 +6,6 @@
 
 - **[2026-12-27 — Claude Opus 5.6]** **Ouvir a v2.6.0.** Percorrer o roteiro do `example.qmd` com voz de verdade, no Edge e num celular (Android e iPhone), inclusive com a tela bloqueada e uma página gravada. Os testes automáticos usam voz de mentira.
 
-- **[2026-12-27 — Claude Opus 5.6]** **Decisões do autor sobre o repositório público** (o GitHub Pages foi ligado em 2026-12-27; a Release v2.6.0 saiu e a inscrição foi enviada em 2026-12-28, em mcanouil/quarto-extensions#447): dizer se a governança interna (`tools/plano_issue.py`, `repo-governance/`, `.claude/`, exigência do trailer `Agent:` em PR de fora) deve continuar num repositório que recebe gente de fora.
-
 - **[2026-07-27 18:42 — Claude Opus 5]** **Decidir se o toggle de clique sobe para a barra.** Hoje ele vive no menu ⚙, sob "Interação:" ([tts-reader.js:991](_extensions/tts-reader/tts-reader.js)). O plano original pedia um botão na barra (`🖱️ Clique ON/OFF`); **movi para o menu por julgamento meu**, não por restrição técnica: a barra já quebrava em duas linhas em tela estreita e o seletor de idioma ia entrar ao lado, e é preferência de ajustar uma vez, não de mexer enquanto se lê. O autor cobrou a ausência em 2026-07-27, o que é indício de que o menu esconde demais. Opções: (a) manter no menu e melhorar a descoberta; (b) promover para a barra aceitando o custo de espaço; (c) promover só em telas largas, via `@media (min-width: …)`. **Decisão do autor.**
 
 ## Prospectivo

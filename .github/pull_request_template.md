@@ -1,23 +1,9 @@
-## O que muda e por quê
+## What changes, and why
 
-<!-- Duas a cinco linhas. Este texto vira o registro da entrega (o NEWS.md foi aposentado). -->
+<!-- A few lines are enough. If it fixes an issue, write "Closes #N". -->
 
-## Plano e issue
+## How it was checked
 
-- Plano: `repo-governance/plan/...` (ou "sem plano: mudança pequena")
-- Refs #
+<!-- Commands you ran, or what you listened to and in which browser. "Not checked" is a fair answer too. -->
 
-## Agente
-
-- Autor do PR: `Agent: <harness> / <modelo> / <plataforma>`
-- Revisor pedido (quem escreve não revisa): <!-- PR do Claude → @codex review; PR do Codex/Antigravity → Claude -->
-
-## Validação
-
-<!-- Comandos rodados e resultado (testes, lint, render). "Não se aplica" também é resposta. -->
-
-## Checklist
-
-- [ ] Todo commit tem o trailer `Agent:`
-- [ ] Staging por arquivo (nada de `git add .`)
-- [ ] Plano/issue atualizados se o status mudou
+<!-- For the author's AI agents: end with "Agent: <harness> / <model> / <platform>". Everyone else can leave this out. -->

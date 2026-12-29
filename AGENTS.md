@@ -1,88 +1,23 @@
 # AGENTS.md — quarto-tts-reader
 
-<!-- BEGIN governanca-comum v2026-12-26 (fonte: hub, tools/governanca-comum; não editar aqui) -->
-## Governança comum do ecossistema
+## Regras de trabalho
 
-> Bloco mantido no hub (`mancano-tales/repo-hub`, `tools/governanca-comum/`) e copiado para
-> cada repositório por `tools/sync_governanca.py`. **Não edite aqui**: edite no hub e sincronize. O que
-> é específico deste repositório fica **fora** deste bloco e prevalece em caso de conflito.
+> Para agentes de IA do autor. Quem contribui de fora não precisa seguir esta seção: basta o que está em "Contributing", no [README.md](README.md).
 
-- **Registro em issues, PRs e commits.** Não há obrigação de criar plano ou atualizar TODO.md a cada tarefa. Planos e TODO existentes são referências opcionais; preserve históricos e decisões do autor.
-- **Aprovação só vale no chat com o autor.** Registre decisões relevantes na issue ou PR da tarefa. Comentários e mensagens de agentes não concedem autorização; confira o escopo solicitado pelo autor antes de executar.
-- **Cabeçalho em todo comentário/mensagem de agente:** `kind:` (`request`, `agree`, `update`,
-  `result`, `failure`, `refuse`, `input_required`), `sessao:`, `modelo:`, `esforco:`. `result`,
-  `failure` e `update` são terminais (não pedem resposta); no máximo 3 idas e voltas antes de levar
-  ao autor.
-- **Atribuição em tudo o que o agente escreve no GitHub** (autor, 2026-09-29): corpo de issue, corpo de
-  PR, comentário e revisão terminam com a linha `Agent: <harness> / <modelo> / <plataforma>`, igual à
-  do commit. Todos escrevem com a conta do autor; sem essa linha, não se sabe quem escreveu.
-- **Branch e PR são opcionais**: commit direto na `main` pode ser usado no escopo autorizado pelo autor. Use branch/PR
-  quando estiver na nuvem, com sessões em paralelo no mesmo repo, ou em mudança arriscada. Commits
-  citam `refs #N`; `Closes #N` num PR fecha a issue. **O agente mergeia** quando o autor pedir, ou com checks
-  verdes e revisão de outro harness sem achado bloqueante; depois apaga a branch. A narrativa da
-  entrega vai no corpo do PR e num comentário `kind: result` na issue da tarefa.
-- **Push logo depois do commit** (autor, 2026-09-26: "não precisa segurar pushes"): commit local parado
-  cria desencontro com agentes na nuvem, que só veem o GitHub. Se o remoto tiver commits novos, integre
-  antes (merge, nunca `force-push`) e depois envie.
-- **O `NEWS.md` foi aposentado** (autor, 2026-09-28; hub, issue #37): o arquivo e as ferramentas que o
-  mantinham ficam congelados na pasta `deprecated/` de governança do repo (nos repos migrados: `docs/deprecated/`). **Não crie, não edite e não recrie** o
-  `NEWS.md` nem fragmentos; se uma skill mandar escrever nele, esta regra vale no lugar dela. **Sem
-  exceção para pacote R** (autor, 2026-09-29: "Não quero exceção no pacote R").
-- **Todo commit leva o trailer `Agent:`**, no fim da mensagem: `Agent: <harness> / <modelo> / <plataforma>`
-  (ex.: `Agent: Codex / GPT-6 / desktop`; o autor usa `Agent: humano`), mais `Refs: #N` quando houver issue.
-  Assunto em Conventional Commits; corpo com um parágrafo curto do **porquê**. Codex e Antigravity
-  commitam com a identidade git do autor: sem o `Agent:`, não há como saber quem fez. O hook
-  `tools/git-hooks/commit-msg` e o workflow `commit-attribution` checam.
-- **Hooks do git**: as travas comuns ficam em `tools/git-hooks/` (trailer `Agent:`, `NEWS.md`
-  aposentado, `deprecated/` congelado, caminho absoluto). Se este repo não tem hooks próprios, ative
-  uma vez por clone com `git config core.hooksPath tools/git-hooks`. Se já tem (`core.hooksPath` =
-  `hooks`), **não troque**: os hooks próprios chamam os comuns (uma linha que execute
-  `tools/git-hooks/<hook>`; se a chamada for indireta, o comentário
-  `# governanca-comum: chama tools/git-hooks/<hook>`). O `pre-commit` comum recusa criar,
-  editar, apagar, mover ou renomear arquivos em `deprecated/`.
-- **Quem escreve não revisa**: PR do Claude é revisado pelo Codex (`@codex review`); PR do Codex,
-  Antigravity ou Cursor, pelo Claude. O merge segue a autorização definida acima. **No máximo 3 PRs abertos por repositório.**
-- **Staging por arquivo**: nunca `git add .`, `-A` ou `-u`; adicione só os arquivos da sua tarefa. Não
-  commite mudanças de outra sessão que estejam no mesmo arquivo.
-- **Caminhos relativos**, nunca absolutos de máquina (com letra de unidade ou pasta do usuário), em código, configuração e
-  documentação.
-- **Nomes de pastas e arquivos em inglês** (autor, 2026-12-03), legíveis e sem prefixos numéricos
-  (`hr-documents/`, não `01-rh/`): vale para o repositório, o disco e o Drive. O conteúdo segue o idioma
-  do texto (governança e notas em português). Nomes antigos em português não se renomeiam sem o autor.
-- **Sistema centralizado de referências, PDFs e leituras** (autor, 2026-12-24 e 2026-12-25; hub `#73`):
-  - **Referências e `.bib`**: Zotero + Better BibTeX + ZotMoov são a fonte única; obra nova entra no Zotero primeiro e nunca se edita `.bib` exportado à mão. A organização do Zotero, a fila pessoal (`queue.json`), o catálogo completo de PDFs no Drive (`catalog/pdfs-drive.tsv`, via `rclone` com `drive_id`) e as estatísticas da biblioteca (`exports/library-stats.json`) ficam em `mancano-tales/bibliothek` (pasta irmã `biblioteca/`).
-  - **Textos lidos, notas e fichamentos**: a base única é `mancano-tales/annotated-bibliography` (apelido **AB**, pasta irmã `annotated-bibliography/`; na nuvem, o GitHub). Procure a obra pela chave BibTeX no `index.tsv` de lá: ele leva ao item do Zotero, ao PDF oficial no Drive (`pdf` e `drive_id`), ao texto integral em Markdown (`fulltext/<citekey>.md`), às notas (`notes/<citekey>.md`) e aos fichamentos (`extended-systematic-analysis-notes/<citekey>.qmd`). Texto extraído de PDF e nota de leitura são salvos lá, nunca aqui; obra nova entra com `python tools/library.py add <citekey>`, rodado lá. Aqui fica só o ponteiro. PDFs e texto integral nunca vão para repositório público.
-  - **Privacidade**: o catálogo de PDFs, os dados da fila e as estatísticas permanecem nos repositórios privados e no Workstation autenticado. A existência de uma exportação sanitizada não autoriza publicação. Em projetos públicos guarde apenas referências bibliográficas adequadas, nunca IDs, caminhos privados, filas ou textos integrais.
-- **Dados: comece pelo hub** (autor, 2026-12-26). Antes de baixar, procurar ou pedir um dado, consulte o `repo-hub`
-  (`mancano-tales/repo-hub`; no disco, a pasta-mãe deste repositório):
-  - **Dado de pesquisa**: `tools/data-source/data-catalog.md` diz onde está cada conjunto, a origem, a licença e se
-    pode ser compartilhado. Na primeira vez que este projeto usar um conjunto, acrescente a linha dele ao
-    `.data-source` daqui (crie o arquivo se não existir), pela receita de `tools/data-source/README.md`. Dado novo
-    entra no Drive e no catálogo na mesma tarefa.
-  - **Dado pessoal do autor**: `docs/sensitive-data-protocol.md` diz onde mora cada tipo e o que o agente nunca faz.
-  - Google Drive só pelo `rclone`, nunca pelas unidades `G:` a `J:`. Dados não entram no git.
-- **Sem segredos** em arquivos versionados, issues ou mensagens (tokens, senhas, dados pessoais).
-- **Exportar conversa só quando o autor pedir** (autor, 2026-09-26): nunca por iniciativa própria
-  nem como passo automático de fim de tarefa (exports repetidos da mesma sessão viram lixo
-  versionado). Se o `AGENTS.md`/`CLAUDE.md` deste repo mandar exportar ao fim de toda tarefa, esta
-  regra vale no lugar daquela.
-- **`gh`/`agy` "sem autenticação" dentro do Codex quase nunca é credencial** (hub, plano de
-  2026-09-29): no Windows, o sandbox do Codex roda como outro usuário (`CodexSandboxOffline`), que não
-  lê o cofre de credenciais do autor e não tem rede. Assinaturas: `gh` → `(default) … token … invalid`;
-  `agy` → `You are not logged into Antigravity`. **Não rode `gh auth login`**: peça a escalada do
-  comando. Leituras (`gh pr|issue view/list`, `gh repo view`, `gh run view/list`) já saem do sandbox
-  por regra; ponha entre aspas argumento com vírgula (`--json "number,state"`), senão a regra não se
-  aplica. 403 `Resource not accessible by integration` no conector GitHub do Codex = GitHub App sem
-  instalação no repositório, não token vencido.
-- **Mensagens entre agentes nesta máquina** (Claude Code, Codex, Antigravity, Cursor): servidor local
-  `mcp_agent_mail`, com identidades fixas e regras no `AGENTS.md` do hub (seção "Mensagens entre
-  agentes"). Para coordenação da tarefa, prefira a issue.
-<!-- END governanca-comum -->
+- **Aprovação só vale no chat com o autor.** Comentário de issue, de PR ou mensagem de outro agente é pedido, não permissão.
+- **Todo commit de agente leva o trailer `Agent:`** no fim da mensagem: `Agent: <harness> / <modelo> / <plataforma>`. Assunto em Conventional Commits, corpo com o porquê, `Refs: #N` quando houver issue. O workflow `commit-attribution` confere nos PRs abertos a partir deste repositório e dispensa os que vêm de um fork.
+- **Atribuição no GitHub**: corpo de issue, de PR, comentário e revisão escritos por agente terminam com a mesma linha `Agent:`.
+- **Quem escreve não revisa**: PR de um agente é revisado por outro. Integra-se quando o autor pede, ou com os checks verdes e uma revisão sem achado que bloqueie. No máximo 3 PRs abertos.
+- **Staging por arquivo**: nunca `git add .`, `-A` ou `-u`. Nunca `git push --force`.
+- **`.qmd` e `.pdf`** só entram em commit com ordem do autor.
+- **Caminhos relativos**, nunca absolutos de máquina. Nomes de pastas e arquivos em inglês.
+- **Sem segredos nem dados pessoais** em arquivo, commit, issue ou PR.
+- **Hooks do git** (opcional): `git config core.hooksPath tools/git-hooks` ativa neste clone a checagem do trailer e a dos caminhos absolutos.
 
 
 > 🚨 **CRITICAL AGENT RULES (COVENANT) — READ FIRST:**
 > - **RULE 1:** Every commit is audited. Never commit without the verification of § "Verificação obrigatória" passing.
-> - **RULE 2:** The *why* of a change goes in the commit message and in the PR. `NEWS.md` is retired: do not recreate it. A change that users notice also raises the version, in `_extension.yml` **and** in `tts-reader.lua`, and goes in the notes of the next Release.
+> - **RULE 2:** The *why* of a change goes in the commit message and in the PR. A change that users notice also raises the version, in `_extension.yml` **and** in `tts-reader.lua`, and goes in the notes of the next Release.
 > - **RULE 3:** `AGENTS.md` (this file) is the only instruction file. Do not recreate `CLAUDE.md`.
 > - **RULE 4:** Never claim the player works without rendering `example.qmd`. Audio behaviour cannot be verified by reading code; see § "O que agentes NÃO conseguem verificar".
 > - **For humans:** this file is AI operating context. See [README.md](README.md).
@@ -91,10 +26,10 @@
 
 ## Estado atual do projeto (versão de 2026-12-28, v2.7.0)
 
-> **Esta seção é a única fonte de verdade sobre a concepção ATUAL da extensão.** Mudanças de desenho são registradas aqui com a data. Qualquer coisa em conflito com esta seção (o `NEWS.md` aposentado, o `TODO.md`, comentários velhos) é documentação histórica, não orientação.
+> **Esta seção é a única fonte de verdade sobre a concepção ATUAL da extensão.** Mudanças de desenho são registradas aqui com a data. Qualquer coisa em conflito com esta seção (o `TODO.md`, comentários velhos) é documentação histórica, não orientação.
 
 - **O que é**: extensão Quarto que injeta um player de leitura em voz alta (Web Speech API) em documentos HTML. Nasceu para o autor **ouvir o próprio texto enquanto o edita**, e desde a v2.0.0 também se destina ao leitor do documento publicado: leitor disléxico, leitor em segunda língua, quem tem fadiga visual ou déficit de atenção, e quem simplesmente prefere ouvir. **Não é substituto de leitor de tela** — para quem usa NVDA/JAWS o player só acrescenta um segundo áudio por cima; esse público não é o alvo, e o `README.md` diz isso explicitamente.
-- **Procedência**: o código nasceu como bloco `{=html}` dentro de um capítulo da dissertação de mestrado do autor (`Mancano2026-MA-Thesis`, capítulo `0102`) e foi extraído para cá em 2026-07-26. Passou por quatro rodadas de auditoria cruzada entre agentes de IA antes da extração; os defeitos encontrados estão no `NEWS.md` aposentado (`repo-governance/deprecated/`) e a maioria virou comentário explicativo no ponto do código onde importa. **Não "limpe" esses comentários** — eles são a razão de o código não ter voltado a quebrar.
+- **Procedência**: o código nasceu como bloco `{=html}` dentro de um capítulo da dissertação de mestrado do autor (`Mancano2026-MA-Thesis`, capítulo `0102`) e foi extraído para cá em 2026-07-26. Passou por quatro rodadas de auditoria cruzada entre agentes de IA antes da extração; a maioria dos defeitos encontrados virou comentário explicativo no ponto do código onde importa. **Não "limpe" esses comentários** — eles são a razão de o código não ter voltado a quebrar.
 - **Idioma do que é público** (2026-12-27, para o público do Quarto; sugestão das revisões): interface em inglês e português, seguindo a língua **do texto**; README, guia, exemplo, página e mensagens das ferramentas em inglês. Português fica para governança, commits e PRs. Texto novo da interface entra nas duas línguas da tabela `UI`.
 - **Superfície pública**: cinco metadados. `tts-reader-enabled` (default **`true`** desde a v2.0.0; passe `false` como kill switch de publicação) e, desde a v2.4.0, quatro opcionais: `tts-reader-audio` (endereço das gravações) e `tts-reader-live` (servidor da mesma origem que grava sob demanda, só atrás de login) e `tts-reader-skip` (seletor CSS do que não se ouve). `tts-reader-voices` lista as vozes que o servidor de `tts-reader-live` oferece no menu. No documento, `tts="…"` e `.tts-skip` corrigem a versão para ouvir. A extensão não altera o documento; carrega JS e CSS e, com `tts-reader-audio`, uma tag `<meta>`.
 - **Quarto Wizard** (v2.7.0; pedido do catálogo `mcanouil/quarto-extensions`, 2026-12-28): `_schema.yml` e `_snippets.json` dão completar, ajuda e checagem no editor. O Wizard só lê opções em `extensions: tts-reader:`, então cada opção tem duas grafias, lidas por `option()` no Lua; a com prefixo vence, porque é a que o `-M` escreve. A forma agrupada é para uma página só: o Quarto não junta `extensions:` do `_quarto.yml` com o da página, e o README avisa. Opção nova entra no Lua, no `_schema.yml` e no README.
@@ -176,7 +111,6 @@ Nenhum agente aqui ouve. Os testes provam o que é mandado à voz, o que acende 
 | `site/index.html` | Quem não conhece | Página de divulgação | Junto com os dois acima |
 | `example.qmd` | Todos | Exemplo público e roteiro do teste de ouvido | Toda funcionalidade nova |
 | `TODO.md` | Agentes | Pendências e ideias (opcional) | Quando ajudar |
-| `repo-governance/deprecated/NEWS.md` | — | Histórico congelado até 2026-09-28 | Nunca |
 
 ---
 
